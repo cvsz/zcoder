@@ -8,14 +8,13 @@
 [![Security](https://img.shields.io/badge/Security-SEC--001%20%E2%86%92%20SEC--011-green.svg)](SECURITY.md)
 [![Docker](https://img.shields.io/badge/Docker-ghcr.io-blue.svg)](https://github.com/cvsz/zcoder/pkgs/container/zcoder)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-zpostgressql-blue.svg)](docs/operations/deployment.md)
-[![Coverage](https://img.shields.io/badge/Coverage-81.68%25-brightgreen.svg)](https://github.com/cvsz/zcoder/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/cvsz/zcoder)](https://github.com/cvsz/zcoder/releases)
 [![Final Report](https://img.shields.io/badge/Report-Final--Report.md-blue)](Final-Report.md)
 
 ![ZCoder Social Preview](https://repository-images.githubusercontent.com/1298675090/168568c9-a175-4d82-9733-955d6d7bf7b4)
 
-**เวอร์ชันปัจจุบัน:** `1.60.0`  
-**สถานะ:** **Production-Grade Ready** — ได้รับการตรวจสอบอย่างลึกซึ้ง (Deep Audit) และผ่านการรีวิวแบบ multi-account governance แล้ว
+**Source version:** `1.60.9` (unreleased)  
+**สถานะ:** **Release qualification pending** — CI/Security workflows ผ่านบน Main candidate ที่ตรวจล่าสุด แต่ยังต้องยืนยัน PITR evidence, PyPI Trusted Publishing และ repository protection ก่อนประกาศ Production Readiness
 
 ---
 
@@ -27,11 +26,11 @@
 | Security Scan | [![Security Scan](https://github.com/cvsz/zcoder/actions/workflows/security-scan.yml/badge.svg)](https://github.com/cvsz/zcoder/actions/workflows/security-scan.yml) | Passing |
 | CodeQL | [![CodeQL](https://github.com/cvsz/zcoder/actions/workflows/codeql.yml/badge.svg)](https://github.com/cvsz/zcoder/actions/workflows/codeql.yml) | Passing |
 | Release Gate | [![Release Gate](https://github.com/cvsz/zcoder/actions/workflows/release-gate.yml/badge.svg)](https://github.com/cvsz/zcoder/actions/workflows/release-gate.yml) | Passing |
-| Coverage | [![Coverage](https://img.shields.io/badge/Coverage-81.68%25-brightgreen.svg)](https://github.com/cvsz/zcoder/actions/workflows/ci.yml) | **81.68%** |
+| Coverage | [CI workflow](https://github.com/cvsz/zcoder/actions/workflows/ci.yml) | ดู coverage artifact ของ run ล่าสุด; ไม่ hard-code ค่าเดิม |
 | License | [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) | MIT |
 | Python | [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](https://www.python.org/) | 3.12+ |
 | Docker | [![Docker ghcr.io](https://img.shields.io/badge/Docker-ghcr.io-blue.svg)](https://github.com/cvsz/zcoder/pkgs/container/zcoder) | Available |
-| Final Report | [![Final Report](https://img.shields.io/badge/Report-Final--Report.md-blue)](Final-Report.md) | Complete |
+| Final Report | [Historical report](Final-Report.md) | Historical snapshot; ไม่ใช่หลักฐาน readiness ปัจจุบัน |
 
 ---
 
@@ -59,8 +58,8 @@ ZCoder คือ **Enterprise AI Coding Platform** ที่ออกแบบ�
 | **Local-First** | รันได้เต็มรูปแบบบน infrastructure ของคุณ ไม่ต้องพึ่ง cloud |
 | **Zero-Cost First** | แยก cost classification จาก runtime availability — ไม่ silent fallback ไป paid provider |
 | **Provider-Neutral** | รองรับ Anthropic, Gemini, xAI, Ollama, local model, NVIDIA NIM พร้อมกัน |
-| **Production-Ready** | Durable jobs, policy, tenant isolation, audit, queues, workers, observability, backup/restore |
-| **Security-First** | SEC-001 ถึง SEC-011 ปิดครบ (รวม zPITR PITR/DR) |
+| **Production capabilities** | Durable jobs, policy, tenant isolation, audit, queues, workers, observability, backup/restore; readiness ต้องยืนยันใน target deployment |
+| **Security-First** | Security controls และ automated scans มีอยู่; สถานะการปิดทุก control และ PITR/DR ต้องอ้างอิงหลักฐานปัจจุบัน |
 | **Evidence-Based** | การยืนยันผลแบบ tiered: source → unit → integration → live-runtime → production |
 | **Governance** | GPG-signed commits, multi-account review (cvsz author / policedbc reviewer / cvsz integrator), squash merge |
 
