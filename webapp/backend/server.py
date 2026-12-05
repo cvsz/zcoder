@@ -556,61 +556,80 @@ def model_sector_health(sector_name: str, request: Request):
 
 
 class ModelDownloadRequest(BaseModel):
-    url: str
-    filename: str | None = None
+    source_id: str
 
 
 @app.post("/api/models/download")
 def download_model(req: ModelDownloadRequest, request: Request):
-    """Download a GGUF model file from a URL into models_dir."""
+    """ดาวน์โหลดโมเดลจาก approved source catalog ที่ผู้ดูแลตั้งค่าไว้"""
     _require_auth(request)
     from zcoder.core.outbound_security import safe_external_urlopen, validate_external_http_url
 
-    # Validate URL is http/https and not private (SSRF protection)
-    validate_external_http_url(req.url)
-
-    # Determine target filename
-    filename = req.filename or req.url.rsplit("/", 1)[-1]
-    if not filename:
-        raise HTTPException(400, "Cannot determine filename from URL")
-    # Basic safety: no path traversal
-    if "/" in filename or "\\" in filename or ".." in filename:
-        raise HTTPException(400, "Invalid filename")
-
     cfg = load_config(MODELS_CONFIG_PATH)
-    models_dir = cfg.get("models_dir", "/zdata/models")
+    sources = cfg.get("model_download_sources", {})
+    if not isinstance(sources, dict):
+        raise HTTPException(503, "Model download source catalog is invalid")
+    source = sources.get(req.source_id)
+    if not isinstance(source, dict):
+        raise HTTPException(404, "Model download source is not approved")
+
+    download_url = source.get("url")
+    filename = source.get("filename")
+    if not isinstance(download_url, str) or not isinstance(filename, str):
+        raise HTTPException(503, "Approved model download source is incomplete")
+    try:
+        validate_external_http_url(download_url)
+    except ValueError as exc:
+        raise HTTPException(503, "Approved model source failed outbound URL validation") from exc
+
     import os as _os
 
-    target_path = _os.path.join(models_dir, filename)
-    if _os.path.exists(target_path):
-        raise HTTPException(409, f"Model file '{filename}' already exists")
+    safe_filename = _os.path.basename(filename)
+    if safe_filename != filename or "\\" in filename or filename in {".", ".."}:
+        raise HTTPException(503, "Approved model source has an invalid filename")
+
+    models_dir = cfg.get("models_dir", "/zdata/models")
+    models_root = Path(models_dir).resolve()
+    target_path = str(models_root / safe_filename)
+    created_target = False
 
     try:
-        # CodeQL alert suppression: URL is strictly validated by validate_external_http_url
-        with safe_external_urlopen(
-            urllib.request.Request(req.url, headers={"User-Agent": "zcoder-model-downloader"}),
-            timeout=300,
-        ) as resp:
-            total = 0
-            with open(target_path, "wb") as out_fh:
+        # Exclusive creation rejects existing files and symlinks atomically.
+        try:
+            target_fd = _os.open(
+                target_path,
+                _os.O_WRONLY | _os.O_CREAT | _os.O_EXCL,
+                0o600,
+            )
+        except FileExistsError as exc:
+            raise HTTPException(409, f"Model file '{safe_filename}' already exists") from exc
+        created_target = True
+        with _os.fdopen(target_fd, "wb") as out_fh:
+            with safe_external_urlopen(
+                urllib.request.Request(download_url, headers={"User-Agent": "zcoder-model-downloader"}),
+                timeout=300,
+            ) as resp:
+                total = 0
                 while True:
                     chunk = resp.read(1024 * 1024)  # 1 MiB chunks
                     if not chunk:
                         break
                     out_fh.write(chunk)
                     total += len(chunk)
+    except HTTPException:
+        raise
     except Exception as exc:
-        # Clean up partial file
-        try:
-            if _os.path.exists(target_path):
-                _os.remove(target_path)
-        except OSError:
-            pass  # Ignore cleanup errors if file removal fails
-        raise HTTPException(502, f"Download failed: {exc}") from exc
+        if created_target:
+            try:
+                _os.unlink(target_path)
+            except OSError:
+                pass  # Preserve the original download error if cleanup fails.
+        raise HTTPException(502, "Approved model download failed") from exc
 
     return {
         "ok": True,
-        "filename": filename,
+        "source_id": req.source_id,
+        "filename": safe_filename,
         "path": target_path,
         "bytes": total,
     }

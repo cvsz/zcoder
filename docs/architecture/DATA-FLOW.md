@@ -15,7 +15,7 @@
       └── Restore Drill Orchestrator → Isolated Sandbox (recovery.signal + restore_command)
             ↓ [Evidence Emit]
 5. Release Gate [scripts/release_gate.py]
-     ← docs/evidence/pitr-qualification-<SHA>.json (schema v1)
+     ← protected ZCODER_PITR_EVIDENCE_JSON (Operations schema v2; production only)
 4. Regional Worker (residency_models / policy_engine)
      ├── Local Ollama [loopback http://127.0.0.1:11434] ← GGUF models from /zdata/models/
      ├── GitHub API [OAuth / GitHub App Installation]
