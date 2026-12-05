@@ -33,10 +33,10 @@ Related documents:
 
 ZCoder now ships a dedicated `zPITR` service (`deploy/docker/zpitr/`, orchestrated by `docker-compose.zpitr.yml`) that automates the physical PITR path described in this runbook:
 
-- **Continuous WAL streaming** via `pg_receivewal` daemon into `zpitr_wal_archive` volume (real-time, per-commit RPO).
-- **Periodic base backups** via `pg_basebackup -Ft -z -Xs` with SHA-256 manifest into `zpitr_base_backups` volume.
-- **On-demand restore drill** (`docker exec zPITR /app/scripts/run_restore_drill.sh`) that restores into an isolated temp directory, injects `recovery.signal` + `restore_command`, verifies WAL archive continuity, and emits Release Gate evidence JSON.
-- **Evidence emission** via `emit_evidence.py` writes `docs/evidence/pitr-qualification-<SHA>.json` (schema v1) bound to the exact release-candidate SHA for `scripts/release_gate.py --check`.
+- **WAL streaming** via `pg_receivewal` into the local `zpitr_wal_archive` volume when configured with a dedicated primary; production archive lag/RPO are not verified by a local drill.
+- **Manual base backups** via `pg_basebackup -Ft -z -Xs` with SHA-256 checksums into the local `zpitr_base_backups` volume; there is no built-in schedule or external storage target.
+- **On-demand local restore drill** (`docker exec zPITR /app/scripts/run_restore_drill.sh`) that restores into an isolated temp directory, injects `recovery.signal` + `restore_command`, checks the recovery pause and database catalog, then emits a local-only rehearsal record.
+- Local output is written as `pitr-local-drill-<SHA>.json` and marked `qualified_for_production: false`. The release gate never consumes this file. PITR production qualification requires an Operations-controlled production archive and isolated restore record submitted through the protected `ZCODER_PITR_EVIDENCE_JSON` Actions variable using schema v2.
 
 Use `zPITR` when you need an automated, repeatable PITR drill tied to a specific RC SHA. Use the manual `BackupManager.run_restore_drill()` procedure above for logical `pg_dump`/`pg_restore` drills without WAL replay.
 

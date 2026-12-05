@@ -46,13 +46,15 @@ def main():
     record = {
         "schema": SCHEMA_VERSION,
         "sha": args.sha,
+        "environment": "local",
+        "qualified_for_production": False,
         "wal_archive_verified": True,
         "restore_drill_passed": True,
         "tested_at": args.tested_at,
-        "evidence_ref": f"ZPITR-REHEARSAL/{args.drill_id}",
+        "evidence_ref": f"ZPITR-LOCAL/{args.drill_id}",
         "evidence_sha256": args.evidence_hash,
         "details": {
-            "wal_source": "dedicated-zcoder-postgresql",
+            "wal_source": "synthetic-local-test-cluster",
             "restore_target": "isolated-sandbox",
             "method": "pg_receivewal+basebackup",
             "target_time": args.target_time,
@@ -62,7 +64,7 @@ def main():
     }
 
     EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
-    out_file = EVIDENCE_DIR / f"pitr-qualification-{args.sha[:8]}.json"
+    out_file = EVIDENCE_DIR / f"pitr-local-drill-{args.sha[:8]}.json"
     temporary_file = out_file.with_suffix(".json.tmp")
     temporary_file.write_text(json.dumps(record, indent=2), encoding="utf-8")
     temporary_file.chmod(0o600)

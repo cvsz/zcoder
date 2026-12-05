@@ -45,10 +45,16 @@ def _write_evidence(path, record: dict) -> None:
 
 def _pitr_evidence(sha: str) -> dict:
     return {
-        "schema": 1,
+        "schema": 2,
         "sha": sha,
+        "environment": "production",
+        "attestation_source": "operations",
+        "production_wal_target": "production-object-storage:zcoder-wal",
         "wal_archive_verified": True,
+        "isolated_recovery_verified": True,
         "restore_drill_passed": True,
+        "application_data_validation_passed": True,
+        "recovery_target_time_utc": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "tested_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "evidence_ref": "change-record:DR-2026-10",
         "evidence_sha256": "a" * 64,
@@ -127,6 +133,37 @@ def test_pitr_stays_unknown_without_operational_restore_evidence(evidence_dir, m
     assert "restore drill" in " ".join(gate.gates["PITR"].limitations)
 
 
+def test_local_pitr_evidence_file_cannot_qualify_production_gate(evidence_dir, monkeypatch):
+    monkeypatch.delenv("ZCODER_PITR_EVIDENCE_JSON", raising=False)
+    sha = _head_sha()
+    checks = {name: _required_check(name) for name in ("test (3.12)", "test (3.13)")}
+    _write_evidence(evidence_dir / f"release-evidence-{sha[:8]}.json", _valid_evidence(sha, checks))
+    # A local drill can prove the mechanics of recovery, but not production
+    # archive ownership or Operations-controlled restore validation.
+    _write_evidence(evidence_dir / f"pitr-qualification-{sha[:8]}.json", _pitr_evidence(sha))
+
+    gate = ProductionReleaseGate()
+
+    assert gate.gates["PITR"].verdict == GateVerdict.UNKNOWN
+
+
+def test_final_stays_unknown_until_production_pitr_is_qualified(evidence_dir, monkeypatch):
+    monkeypatch.delenv("ZCODER_PITR_EVIDENCE_JSON", raising=False)
+    sha = _head_sha()
+    names = {
+        name for requirements in release_gate_module._PROMOTION_REQUIREMENTS.values() for name in requirements
+    }
+    checks = {name: _required_check(name) for name in names}
+    _write_evidence(evidence_dir / f"release-evidence-{sha[:8]}.json", _valid_evidence(sha, checks))
+
+    gate = ProductionReleaseGate()
+
+    assert gate.gates["PITR"].verdict == GateVerdict.UNKNOWN
+    assert gate.gates["FINAL"].verdict == GateVerdict.UNKNOWN
+    assert gate.gates["FINAL"].evidence_level == release_gate_module.EvidenceLevel.E0_CODE_EXISTS
+    assert "production PITR evidence" in gate.gates["FINAL"].notes
+
+
 def test_pitr_rejects_stale_or_unverifiable_operational_evidence(evidence_dir, monkeypatch):
     sha = _head_sha()
     checks = {name: _required_check(name) for name in ("test (3.12)", "test (3.13)")}
@@ -134,6 +171,31 @@ def test_pitr_rejects_stale_or_unverifiable_operational_evidence(evidence_dir, m
     record = _pitr_evidence(sha)
     record["tested_at"] = "2020-01-01T00:00:00Z"
     record["evidence_sha256"] = "invalid"
+    monkeypatch.setenv("ZCODER_PITR_EVIDENCE_JSON", json.dumps(record))
+
+    gate = ProductionReleaseGate()
+
+    assert gate.gates["PITR"].verdict == GateVerdict.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("schema", 1),
+        ("environment", "local"),
+        ("attestation_source", "developer"),
+        ("production_wal_target", ""),
+        ("isolated_recovery_verified", False),
+        ("application_data_validation_passed", False),
+        ("recovery_target_time_utc", "not-a-time"),
+    ],
+)
+def test_pitr_requires_production_operations_attestation(evidence_dir, monkeypatch, field, value):
+    sha = _head_sha()
+    checks = {name: _required_check(name) for name in ("test (3.12)", "test (3.13)")}
+    _write_evidence(evidence_dir / f"release-evidence-{sha[:8]}.json", _valid_evidence(sha, checks))
+    record = _pitr_evidence(sha)
+    record[field] = value
     monkeypatch.setenv("ZCODER_PITR_EVIDENCE_JSON", json.dumps(record))
 
     gate = ProductionReleaseGate()
@@ -292,7 +354,7 @@ def test_candidate_evidence_records_are_git_ignored():
     importer = _gate_aware_importer()
     for name in (
         "release-evidence-candidate.json",
-        "pitr-qualification-candidate.json",
+        "pitr-local-drill-candidate.json",
     ):
         result = subprocess.run(
             ["git", "check-ignore", "--no-index", "-q", str(importer.EVIDENCE_DIR / name)],

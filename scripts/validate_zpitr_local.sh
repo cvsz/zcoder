@@ -131,5 +131,7 @@ assert evidence["evidence_sha256"]
 assert evidence_path.stat().st_mode & 0o077 == 0
 assert evidence_path.stat().st_uid == int(os.environ["PITR_EVIDENCE_UID"])
 assert evidence_path.stat().st_gid == int(os.environ["PITR_EVIDENCE_GID"])
+assert evidence["environment"] == "local"
+assert evidence["qualified_for_production"] is False
 print("Synthetic local WAL streaming, base backup, PITR recovery, and evidence checks passed.")
-' "/app/evidence/pitr-qualification-${CANDIDATE_SHORT}.json"
+' "/app/evidence/pitr-local-drill-${CANDIDATE_SHORT}.json"

@@ -83,11 +83,14 @@ def test_evidence_emitter_records_verified_recovery(tmp_path, monkeypatch):
 
     emitter.main()
 
-    evidence = tmp_path / "pitr-qualification-39070991.json"
+    evidence = tmp_path / "pitr-local-drill-39070991.json"
     assert evidence.exists()
     assert evidence.stat().st_mode & 0o077 == 0
     record = json.loads(evidence.read_text(encoding="utf-8"))
-    assert record["details"]["wal_source"] == "dedicated-zcoder-postgresql"
+    assert record["schema"] == 1
+    assert record["environment"] == "local"
+    assert record["qualified_for_production"] is False
+    assert record["details"]["wal_source"] == "synthetic-local-test-cluster"
     assert record["details"]["target_time"] == "2026-12-06T00:00:00Z"
     assert record["details"]["completed_wal_segments"] == 3
     assert record["details"]["restored_database_count"] == 4
