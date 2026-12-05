@@ -599,7 +599,7 @@ def download_model(req: ModelDownloadRequest, request: Request):
             target_fd = _os.open(
                 target_path,
                 _os.O_WRONLY | _os.O_CREAT | _os.O_EXCL,
-                0o644,
+                0o600,
             )
         except FileExistsError as exc:
             raise HTTPException(409, f"Model file '{safe_filename}' already exists") from exc

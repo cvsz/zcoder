@@ -306,4 +306,4 @@ def test_model_download_uses_approved_catalog_and_safe_file_mode(client, monkeyp
     assert response.json()["source_id"] == "approved-test-model"
     assert response.json()["bytes"] == len(b"gguf-model")
     assert downloaded.read_bytes() == b"gguf-model"
-    assert downloaded.stat().st_mode & 0o022 == 0
+    assert downloaded.stat().st_mode & 0o077 == 0
