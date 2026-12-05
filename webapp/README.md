@@ -115,3 +115,14 @@ make start HOST=127.0.0.1 PORT=8420
 schemes, ports, or wildcards. `ZCODER_WEB_CORS_ORIGINS` accepts explicit HTTP(S)
 origins for separate frontend development servers; no wildcard origin is
 allowed. **Neither setting provides authentication.**
+
+## Approved model downloads
+
+`POST /api/models/download` accepts a configured `source_id`, not a caller-supplied URL. Add an exact model URL and filename to `model_download_sources` in `config/models.yaml`; unlisted identifiers are rejected. The endpoint validates public DNS answers, pins the connection to a validated address, and rejects unsafe filenames. Configure only sources approved by the operator, and require `ZCODER_WEB_API_KEY` when the console is accessed through a trusted TLS proxy.
+
+```yaml
+model_download_sources:
+  qwen-coder-7b:
+    url: https://huggingface.co/org/repo/resolve/main/model.gguf
+    filename: qwen-coder-7b.gguf
+```

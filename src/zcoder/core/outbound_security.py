@@ -7,31 +7,38 @@ untrusted external URLs should use this stricter boundary instead.
 
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import socket
+import ssl
 import urllib.parse
 import urllib.request
-from typing import Any
+from typing import Any, cast
 
 from zcoder.core.provider_policy import enforce_outbound_url_policy
 
 
 def _require_global_address(address: str, *, hostname: str) -> None:
     ip = ipaddress.ip_address(address)
+    if isinstance(ip, ipaddress.IPv6Address):
+        embedded_addresses = [ip.ipv4_mapped, ip.sixtofour]
+        if ip in ipaddress.ip_network("64:ff9b::/96"):
+            embedded_addresses.append(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF))
+        if ip.teredo is not None:
+            embedded_addresses.extend(ip.teredo)
+        for embedded in embedded_addresses:
+            if embedded is not None:
+                _require_global_address(str(embedded), hostname=hostname)
     if not ip.is_global:
         raise ValueError(f"Outbound URL host '{hostname}' resolves to a non-public address")
 
 
-def validate_external_http_url(url: str) -> None:
-    """Fail closed unless ``url`` resolves exclusively to public HTTP(S) IPs.
-
-    The check rejects local/private/link-local/reserved/multicast/unspecified
-    address space for both IP literals and DNS names.  Userinfo is rejected to
-    avoid hostname-confusion forms such as ``public.example@127.0.0.1``.
-    """
+def _resolve_public_addresses(url: str) -> tuple[str, ...]:
+    """ตรวจ URL และคืน IP สาธารณะที่จะใช้เชื่อมต่อจริง"""
 
     parsed = urllib.parse.urlsplit(url)
-    if parsed.scheme.lower() not in {"http", "https"}:
+    scheme = parsed.scheme.lower()
+    if scheme not in {"http", "https"}:
         raise ValueError(f"Unsupported URL scheme for external request: {parsed.scheme or '<missing>'}")
     if not parsed.hostname:
         raise ValueError("External URL must include a hostname")
@@ -49,9 +56,9 @@ def validate_external_http_url(url: str) -> None:
 
     if literal is not None:
         _require_global_address(str(literal), hostname=hostname)
-        return
+        return (str(literal),)
 
-    port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
+    port = parsed.port or (443 if scheme == "https" else 80)
     try:
         answers = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
     except socket.gaierror as exc:
@@ -59,15 +66,129 @@ def validate_external_http_url(url: str) -> None:
     if not answers:
         raise ValueError(f"External URL hostname could not be resolved: {hostname}")
 
-    resolved: set[str] = set()
-    for answer in answers:
-        sockaddr: Any = answer[4]
-        if sockaddr:
-            resolved.add(str(sockaddr[0]))
+    resolved = tuple(dict.fromkeys(str(answer[4][0]) for answer in answers if answer[4]))
     if not resolved:
         raise ValueError(f"External URL hostname could not be resolved: {hostname}")
     for address in resolved:
         _require_global_address(address, hostname=hostname)
+    return resolved
+
+
+def validate_external_http_url(url: str) -> None:
+    """ปฏิเสธ URL หาก resolve ไปยัง IP ที่ไม่ใช่ public ทั้งหมด
+
+    ปฏิเสธ userinfo เพื่อป้องกัน URL กำกวม เช่น
+    ``public.example@127.0.0.1``.
+    """
+
+    _resolve_public_addresses(url)
+
+
+def _connect_to_validated_address(
+    addresses: tuple[str, ...],
+    *,
+    port: int,
+    timeout: float | None,
+    source_address: tuple[str, int] | None,
+) -> socket.socket:
+    last_error: OSError | None = None
+    for address in addresses:
+        try:
+            return socket.create_connection((address, port), timeout, source_address)
+        except OSError as exc:
+            last_error = exc
+    if last_error is not None:
+        raise last_error
+    raise OSError("External URL has no validated address")
+
+
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, host: str, *, addresses: tuple[str, ...], **kwargs: Any) -> None:
+        self._validated_addresses = addresses
+        self._source_address: Any = kwargs.get("source_address")
+        super().__init__(host, **kwargs)
+
+    def connect(self) -> None:
+        self.sock = _connect_to_validated_address(
+            self._validated_addresses,
+            port=self.port,
+            timeout=self.timeout,
+            source_address=self._source_address,
+        )
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(
+        self,
+        host: str,
+        *,
+        addresses: tuple[str, ...],
+        server_hostname: str,
+        **kwargs: Any,
+    ) -> None:
+        self._validated_addresses = addresses
+        self._server_hostname = server_hostname
+        self._source_address: Any = kwargs.get("source_address")
+        tls_context = kwargs.get("context")
+        if tls_context is None:
+            tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            tls_context.load_default_certs()
+            tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
+        elif isinstance(tls_context, ssl.SSLContext):
+            if tls_context.minimum_version < ssl.TLSVersion.TLSv1_2:
+                tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
+            tls_context.verify_mode = ssl.CERT_REQUIRED
+            tls_context.check_hostname = True
+        self._tls_context: Any = tls_context
+        super().__init__(host, **kwargs)
+
+    def connect(self) -> None:
+        if getattr(self, "_tunnel_host", None):
+            raise OSError("External HTTPS proxy tunneling is disabled")
+        raw_socket = _connect_to_validated_address(
+            self._validated_addresses,
+            port=self.port,
+            timeout=self.timeout,
+            source_address=self._source_address,
+        )
+        try:
+            self.sock = self._tls_context.wrap_socket(raw_socket, server_hostname=self._server_hostname)
+        except Exception:
+            raw_socket.close()
+            raise
+
+
+class _PinnedHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        enforce_outbound_url_policy(req.full_url)
+        addresses = _resolve_public_addresses(req.full_url)
+
+        def connection_factory(host: str, **kwargs: Any) -> _PinnedHTTPConnection:
+            return _PinnedHTTPConnection(host, addresses=addresses, **kwargs)
+
+        return self.do_open(cast(Any, connection_factory), req)
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        enforce_outbound_url_policy(req.full_url)
+        addresses = _resolve_public_addresses(req.full_url)
+        server_hostname = urllib.parse.urlsplit(req.full_url).hostname or ""
+
+        def connection_factory(host: str, **kwargs: Any) -> _PinnedHTTPSConnection:
+            return _PinnedHTTPSConnection(
+                host,
+                addresses=addresses,
+                server_hostname=server_hostname,
+                **kwargs,
+            )
+
+        return self.do_open(
+            cast(Any, connection_factory),
+            req,
+            context=self._context,
+            check_hostname=self._check_hostname,
+        )
 
 
 class _ExternalRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -83,13 +204,11 @@ class _ExternalRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 def safe_external_urlopen(req: urllib.request.Request, timeout: float):
-    """Open one caller-supplied external URL with SSRF-aware validation.
+    """เปิด URL ภายนอกที่ผู้เรียกส่งมา โดยตรวจ SSRF ก่อนเชื่อมต่อ
 
-    Initial and redirect targets are checked. Environment proxy discovery is
-    disabled so an attacker-controlled or inherited proxy cannot silently move
-    the actual connection onto a private network. This is still a userspace
-    guard; production deployments should enforce egress policy at the network
-    boundary to protect against DNS rebinding between validation and connect.
+    ตรวจ URL เริ่มต้นและ redirect ปิดการค้นหา proxy จาก environment และ pin
+    DNS answer ที่ผ่าน validation เข้ากับ socket เพื่อป้องกัน DNS rebinding
+    production ควรบังคับ egress policy ที่ network boundary เพิ่มเติมด้วย
     """
 
     enforce_outbound_url_policy(req.full_url)
@@ -97,5 +216,7 @@ def safe_external_urlopen(req: urllib.request.Request, timeout: float):
     opener = urllib.request.build_opener(
         urllib.request.ProxyHandler({}),
         _ExternalRedirectHandler(),
+        _PinnedHTTPHandler(),
+        _PinnedHTTPSHandler(),
     )
     return opener.open(req, timeout=timeout)

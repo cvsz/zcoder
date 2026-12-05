@@ -265,7 +265,9 @@ def test_importer_version_integrity_accepts_runtime_metadata_lookup():
 
     values = importer.verify_version_integrity()
 
-    assert values["version"] == "1.60.0"
+    from importlib.metadata import version as installed_version
+
+    assert values["version"] == installed_version("zcoder")
     assert len(set(values.values())) == 1
 
 

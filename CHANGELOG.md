@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Release Readiness
+- Align the source distribution version to `1.60.9`, following the latest GitHub release tag `v1.60.8`; this is an unreleased source version, not a publication or release declaration.
+- Correct README and historical report wording so workflow success is not conflated with production qualification; PITR, PyPI Trusted Publishing, and live repository protection remain separately verifiable gates.
+
+
 ### Added
 - Phase 17 agent communication module (`zcoder.agent.communication`): JSON-RPC 2.0 protocol (`create_request`/`create_response`/`create_notification`/`create_error`, strict `parse_message` validation raising `ProtocolError`), thread-safe `AgentRegistry` with atomic write-to-temp persistence and corrupt-file quarantine, and `TaskOffloader` with task lifecycle (`mark_in_progress`, `complete_task`, `fail_task`, `cancel_task`, `expire_stale`), consensus message builders (PROPOSE/VOTE/ACCEPT/REJECT + `await_approval` quorum evaluation), and session/state-sync helpers (`share_session`, `sync_state`).
 - TUI collaboration rewrite (`zcoder.agent.tui`): presence tracking with stale-cursor pruning and cancellation-safe sync loop, wired to the real protocol/registry API.

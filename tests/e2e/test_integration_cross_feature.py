@@ -376,7 +376,7 @@ class TestEndToEndWorkflows:
                 )
 
                 # Create a test file
-                (Path.cwd() / "README.md").write_text("# Test Project\n\nThis is a test.")
+                (workspace.root / "README.md").write_text("# Test Project\n\nThis is a test.")
 
                 # Run the agent
                 events = []
