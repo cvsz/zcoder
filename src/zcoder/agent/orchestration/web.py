@@ -159,10 +159,43 @@ class WebFetchTool:
     def _to_markdown(html: str) -> str:
         """Best-effort HTML→markdown without external deps."""
         import re
+        from html.parser import HTMLParser
 
-        text = html
-        text = re.sub(r"<script(?:\s+[^>]*)?>.*?</script\s*>", "", text, flags=re.S | re.I)
-        text = re.sub(r"<style(?:\s+[^>]*)?>.*?</style\s*>", "", text, flags=re.S | re.I)
-        text = re.sub(r"<[^>]+>", "\n", text)
+        class _MarkdownText(HTMLParser):
+            def __init__(self) -> None:
+                super().__init__(convert_charrefs=True)
+                self.parts: list[str] = []
+                self.suppressed_tags: list[str] = []
+
+            def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+                if tag in {"script", "style"}:
+                    self.suppressed_tags.append(tag)
+                elif not self.suppressed_tags and tag in {
+                    "br",
+                    "p",
+                    "div",
+                    "li",
+                    "h1",
+                    "h2",
+                    "h3",
+                    "section",
+                }:
+                    self.parts.append("\n")
+
+            def handle_endtag(self, tag: str) -> None:
+                if self.suppressed_tags:
+                    if tag == self.suppressed_tags[-1]:
+                        self.suppressed_tags.pop()
+                elif tag in {"br", "p", "div", "li", "h1", "h2", "h3", "section"}:
+                    self.parts.append("\n")
+
+            def handle_data(self, data: str) -> None:
+                if not self.suppressed_tags:
+                    self.parts.append(data)
+
+        parser = _MarkdownText()
+        parser.feed(html)
+        text = "".join(parser.parts)
+        text = re.sub(r"[ \t]+\n", "\n", text)
         text = re.sub(r"\n{3,}", "\n\n", text)
         return text.strip()

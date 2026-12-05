@@ -212,3 +212,23 @@ def test_chat_stream_rejects_non_loopback_model_url(client, monkeypatch, base_ur
     assert response.status_code == 200
     assert '"type": "error"' in response.text
     assert "loopback" in response.text
+
+
+def test_model_download_rejects_existing_dangling_symlink(client, monkeypatch, tmp_path):
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+    sentinel = tmp_path / "outside-model"
+    target = models_dir / "model.gguf"
+    target.symlink_to(sentinel)
+    monkeypatch.delenv("ZCODER_WEB_API_KEY", raising=False)
+    monkeypatch.setattr(server, "load_config", lambda _path: {"models_dir": str(models_dir)})
+    monkeypatch.setattr(
+        "zcoder.core.outbound_security.safe_external_urlopen",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("network must not be called")),
+    )
+
+    response = client.post("/api/models/download", json={"url": "https://example.com/model.gguf"})
+
+    assert response.status_code == 409
+    assert target.is_symlink()
+    assert not sentinel.exists()

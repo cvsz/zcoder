@@ -93,3 +93,24 @@ def test_web_fetch_tool_html_to_markdown():
     assert "Title" in res["markdown"]
     assert "Body" in res["markdown"]
     assert "<" not in res["markdown"]
+
+
+def test_web_fetch_parser_rejects_non_public_addresses():
+    from zcoder.agent.codeagent.web_fetch import WebFetchArgsError, parse_fetch_args
+
+    for url in ("http://172.20.0.1/model", "http://169.254.169.254/latest/meta-data"):
+        with pytest.raises(WebFetchArgsError):
+            parse_fetch_args({"url": url})
+
+
+def test_web_fetch_markdown_suppresses_unclosed_script_content():
+    rt = WebRuntime()
+    rt.register_fetch_provider("x", FetchProvider("x", lambda u: "<p>Visible</p><script>secret"))
+    tool = WebFetchTool(rt)
+
+    async def run():
+        return await tool("https://example.com")
+
+    result = asyncio.run(run())
+    assert "Visible" in result["markdown"]
+    assert "secret" not in result["markdown"]

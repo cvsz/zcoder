@@ -582,30 +582,40 @@ def download_model(req: ModelDownloadRequest, request: Request):
     import os as _os
 
     target_path = _os.path.join(models_dir, filename)
-    if _os.path.exists(target_path):
-        raise HTTPException(409, f"Model file '{filename}' already exists")
+    created_target = False
 
     try:
-        # CodeQL alert suppression: URL is strictly validated by validate_external_http_url
-        with safe_external_urlopen(
-            urllib.request.Request(req.url, headers={"User-Agent": "zcoder-model-downloader"}),
-            timeout=300,
-        ) as resp:
-            total = 0
-            with open(target_path, "wb") as out_fh:
+        # O_EXCL rejects existing files and symlinks atomically, including a
+        # dangling symlink created after any prior existence check.
+        try:
+            target_fd = _os.open(
+                target_path,
+                _os.O_WRONLY | _os.O_CREAT | _os.O_EXCL,
+                0o666,
+            )
+        except FileExistsError as exc:
+            raise HTTPException(409, f"Model file '{filename}' already exists") from exc
+        created_target = True
+        with _os.fdopen(target_fd, "wb") as out_fh:
+            with safe_external_urlopen(
+                urllib.request.Request(req.url, headers={"User-Agent": "zcoder-model-downloader"}),
+                timeout=300,
+            ) as resp:
+                total = 0
                 while True:
                     chunk = resp.read(1024 * 1024)  # 1 MiB chunks
                     if not chunk:
                         break
                     out_fh.write(chunk)
                     total += len(chunk)
+    except HTTPException:
+        raise
     except Exception as exc:
-        # Clean up partial file
-        try:
-            if _os.path.exists(target_path):
-                _os.remove(target_path)
-        except OSError:
-            pass  # Ignore cleanup errors if file removal fails
+        if created_target:
+            try:
+                _os.unlink(target_path)
+            except OSError:
+                pass  # Preserve the original download error if cleanup fails.
         raise HTTPException(502, f"Download failed: {exc}") from exc
 
     return {

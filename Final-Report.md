@@ -1,11 +1,11 @@
 # Final-Report.md — รายงานสรุปผลการปรับปรุงและตรวจสอบ ZCoder ฉบับสมบูรณ์
 
-> **Historical report — not current release evidence.** This report records a snapshot dated 25 November 2026 and contains historical test claims. It does not establish readiness for the current `main` SHA, current package version, PyPI publication, or current production PITR/restore qualification. For current status, use live GitHub Actions and candidate-SHA-bound release evidence.  
+> **Historical report — not current release evidence.** This report records a snapshot dated 25 November 2026 and contains historical test claims. It does not establish readiness for the current `main` SHA, current package version, PyPI publication, or current production PITR/restore qualification. For current status, use live GitHub Actions and candidate-SHA-bound release evidence.
 
 **วันที่:** 25 พฤศจิกายน 2026  
 **Branch:** `fix/pitr-evidence-release` (ฐาน: `origin/main`)  
 **ผู้ดำเนินการ:** ZCoder Systems Architect & Security Engineer (บัญชี git: cvsz / Review: policedbc)  
-**สถานะ ณ วันที่รายงาน:** Historical claim; not independently revalidated for current main  
+**สถานะ ณ วันที่รายงาน:** Historical claim; not independently revalidated for current main
 
 ---
 

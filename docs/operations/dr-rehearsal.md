@@ -135,15 +135,14 @@ drill = bm.run_restore_drill(
 print(drill)
 ```
 
-The tool restores via `pg_restore --clean --if-exists` (exit code 1 is
-tolerated as warnings) and reports a `RestoreDrillResult` including
-`rto_seconds`.
+The tool restores via `pg_restore --clean --if-exists`; any non-zero exit code
+fails the drill before state verification. It reports a `RestoreDrillResult`
+including `success`, `error`, verified record counts, and `rto_seconds`.
 
-**Operator check (required):** inspect the result notes and the drill log
-warnings. The tool currently sets `success=True` when `pg_restore` itself
-succeeded even if an expected job/repo ID was *not* found (it logs a warning
-instead of failing) — so the operator MUST confirm every expected ID was found
-before declaring PASS. See Known gaps below.
+**Operator check (required):** inspect `success`, `error`, the result counts,
+and the drill logs. When expected IDs are provided, the tool fails the drill
+if any expected job or repository is missing. Run the verification queries
+below as an independent application-level check before declaring PASS.
 
 ### Step 5 — Verification queries
 
@@ -371,7 +370,7 @@ PASS requires ALL of:
 2. `run_pg_dump_backup()` returned `success=True` with full SHA256 + size recorded.
 3. Restore drill completed with `success=True`.
 4. **Every** expected job ID and repo ID confirmed present in the restored
-   database (by operator query, not just absence of warnings — see Known gaps).
+   database; the automated drill also fails if any requested ID is missing.
 5. Verification queries return plausible counts consistent with the source.
 6. WAL archiving checklist complete (or a dated remediation ticket exists).
 
@@ -398,25 +397,12 @@ RC SHA.
 
 ---
 
-## Known gaps (honest scope, as of this writing)
+## Remaining known gaps
 
-Documented discrepancies between this procedure and current
-`backup_restore.py` behavior — operators must compensate manually until fixed:
+Remaining implementation limitations:
 
-1. **Expected-ID misses do not fail the drill.** `_verify_restored_state`
-   only logs a warning when an expected job/repo ID is absent, while
-   `run_restore_drill` still returns `success=True`. Operator step 4/5 above
-   is therefore mandatory, not advisory.
-2. **Verification exceptions are swallowed.** If state verification raises
-   (e.g. `psycopg2` missing), counts silently become `0, 0`; treat a drill
-   with zero verified rows as suspicious and re-check manually.
-3. **Retention weekly tier unused.** `enforce_retention()` applies only
-   `retention_days_daily`; `retention_days_weekly` is accepted but not
-   enforced.
-4. **No dry-run mode for retention** — deletion is immediate.
-5. **File naming:** dumps are written as `*.sql.gz` although the format is
+1. **File naming:** dumps are written as `*.sql.gz` although the format is
    pg_dump *custom* format with gzip compression (not plain SQL).
-6. **`events_verified` exists on `RestoreDrillResult` but is never populated.**
-7. **No built-in scheduling** — the module expects invocation by cron /
+2. **No built-in scheduling** — the module expects invocation by cron /
    Kubernetes CronJob; the quarterly cadence in this runbook is procedural,
    not enforced.

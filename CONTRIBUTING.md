@@ -13,7 +13,7 @@ python -m pip install -e '.[dev]'
 
 The canonical implementation is under `src/zcoder/`. Historical top-level import names are compatibility aliases only; new internal code must use `zcoder.*` imports.
 
-Read `GOVERNANCE.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `ARCHITECTURE.md`, and `exec-planning.md` before changing architecture, security boundaries, release workflows, or autonomous execution behavior.
+Read [`docs/compliance/GOVERNANCE.md`](docs/compliance/GOVERNANCE.md), `CODE_OF_CONDUCT.md`, `SECURITY.md`, [`docs/architecture/ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md), and [`docs/engineering/exec-planning.md`](docs/engineering/exec-planning.md) before changing architecture, security boundaries, release workflows, or autonomous execution behavior.
 
 ## Before opening a PR
 
@@ -48,7 +48,7 @@ Use `.github/PULL_REQUEST_TEMPLATE.md` and keep each pull request to one bounded
 
 ## Architecture and dependency rules
 
-Follow [`ARCHITECTURE.md`](ARCHITECTURE.md):
+Follow [`docs/architecture/ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md):
 
 ```text
 interfaces + api -> services -> domain <- infrastructure
@@ -85,7 +85,7 @@ Tests must not make accidental real provider calls. Mock external HTTP/provider 
 
 `docs/README.md` defines the documentation taxonomy. Put new material in the matching directory (`architecture`, `security`, `compliance`, `operations`, `enterprise`, `guides`, `upgrades`, or `prompts`) rather than the `docs/` root.
 
-Keep root community-health files current: `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `SUPPORT.md`, `GOVERNANCE.md`, `CODE_OF_CONDUCT.md`, `ARCHITECTURE.md`, and `exec-planning.md`.
+Keep root community-health files current: `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `SUPPORT.md`, and `CODE_OF_CONDUCT.md`. Keep repository governance, architecture, and release-planning guidance current in `docs/compliance/GOVERNANCE.md`, `docs/architecture/ARCHITECTURE.md`, and `docs/engineering/exec-planning.md`.
 
 Historical detailed release notes live under `docs/upgrades/`.
 
