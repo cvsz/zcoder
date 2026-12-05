@@ -129,7 +129,17 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         self._validated_addresses = addresses
         self._server_hostname = server_hostname
         self._source_address: Any = kwargs.get("source_address")
-        self._tls_context: Any = kwargs.get("context") or ssl.create_default_context()
+        tls_context = kwargs.get("context")
+        if tls_context is None:
+            tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            tls_context.load_default_certs()
+            tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
+        elif isinstance(tls_context, ssl.SSLContext):
+            if tls_context.minimum_version < ssl.TLSVersion.TLSv1_2:
+                tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
+            tls_context.verify_mode = ssl.CERT_REQUIRED
+            tls_context.check_hostname = True
+        self._tls_context: Any = tls_context
         super().__init__(host, **kwargs)
 
     def connect(self) -> None:

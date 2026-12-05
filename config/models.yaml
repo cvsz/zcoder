@@ -12,6 +12,14 @@ model_server_binary: /usr/local/bin/ollama
 # Directory containing GGUF model files.
 models_dir: /zdata/models
 
+# อนุญาตดาวน์โหลดเฉพาะ URL ที่ผู้ดูแลกำหนดไว้ใน catalog นี้
+# ตัวอย่าง:
+# model_download_sources:
+#   qwen-coder-7b:
+#     url: https://huggingface.co/org/repo/resolve/main/model.gguf
+#     filename: qwen-coder-7b.gguf
+model_download_sources: {}
+
 # Runtime state directory (pidfiles) and log directory.
 run_dir: /home/cvsz/zcoder/run
 log_dir: /home/cvsz/zcoder/logs
