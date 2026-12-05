@@ -1,66 +1,117 @@
-# zPITR — Point-in-Time Recovery Implementation
+# zPITR — Point-in-Time Recovery
 
-**zPITR** คือบริการ Docker สำหรับ Point-in-Time Recovery (PITR) ของ PostgreSQL อัตโนมัติ ใช้สำหรับสำรองข้อมูลต่อเนื่อง (WAL streaming), สำรองฐานข้อมูลทั้งก้อนเป็นระยะ (base backup), และซ้อมกู้คืน (restore drill) เพื่อออกหลักฐานประกอบ Release Gate
+`zPITR` streams PostgreSQL WAL, takes physical base backups, and runs an
+isolated recovery drill. Its Docker Compose file fails closed until an operator
+supplies a dedicated ZCoder PostgreSQL host/network, a least-privilege
+replication role, and a separate password file.
 
-## สถานะ
+## Scope and limits
 
-มีอยู่จริงใน repository และควบคุมด้วย `docker-compose.zpitr.yml` กับโฟลเดอร์บริการ `deploy/docker/zpitr/`
+- Physical base backups and WAL contain the entire PostgreSQL cluster. The
+  source cluster must contain ZCoder data only. Do not point this service at
+  the shared development PostgreSQL cluster or another product's cluster.
+- `docker-compose.zpitr.yml` stores backup data in local Docker volumes. It
+  does not configure an external object-storage target, retention policy, or
+  scheduled base backups. Those must be provided and monitored by Operations
+  before production use.
+- The PostgreSQL client and recovery server major version must match the
+  primary server. `ZCODER_PITR_PG_MAJOR` defaults to `16`; set it explicitly
+  when the dedicated primary uses another supported major version.
+- A local or synthetic recovery drill is not production PITR qualification.
+  Only an Operations-controlled restore from the production archive, with
+  application-level integrity checks, can satisfy the release gate.
 
-## สถาปัตยกรรม
+## Provision the target
 
-`zPITR` รันเป็น sidecar container บนเครือข่าย Docker `zpostgressql_network` ร่วมกับ `zpostgressql` (บริการ PostgreSQL เฉพาะของ ZCoder, ฐานข้อมูล `zcoder_db`, role `zcoder`) ประกอบด้วย:
+Create a dedicated PostgreSQL cluster and a dedicated Docker network shared
+only by that cluster and zPITR. The source cluster must have `wal_level=replica`
+and enough `max_wal_senders` for the application and backup clients. Provision
+a separate role with `LOGIN REPLICATION` on that cluster; do not reuse the
+application role or a role from a shared cluster:
 
-- **`pg_receivewal` daemon** — สตรีม WAL อย่างต่อเนื่องจาก `zpostgressql` เข้า volume `zpitr_wal_archive` (RPO < 5 นาที)
-- **`pg_basebackup` scheduler** — สำรองฐานข้อมูลทั้งก้อนเป็นระยะด้วย manifest SHA-256 เข้า volume `zpitr_base_backups`
-- **Restore drill** — กู้คืนอย่างโดดเด่นใน isolated sandbox (`/tmp/pg_drill_data`) โดยใช้ `recovery.signal` + `restore_command` ตรวจสอบความต่อเนื่องของ WAL archive และออกหลักฐาน Release Gate
-
-## การติดตั้งและรัน
-
-```bash
-# สร้างและเริ่ม zPITR (โหมด daemon สตรีม WAL ต่อเนื่อง)
-docker compose -f docker-compose.zpitr.yml up -d --build
-
-# ตรวจสอบการสตรีม WAL
-docker logs -f zPITR
+```sql
+CREATE ROLE zcoder_pitr LOGIN REPLICATION;
 ```
 
-## รหัสผ่านและข้อมูลลับ (SEC-008)
+Set its password interactively with `\password zcoder_pitr`, then place the
+same value in an operator-managed host file with mode `0600`. Do not put the
+password in the repository or `.env`.
 
-รหัสผ่าน PostgreSQL ส่งผ่าน Docker secret (`zcoder_postgres_password`) แบบ mount read-only ที่ `/run/secrets/zcoder_postgres_password` ต้นทางฝั่ง host คือ `${HOME}/.config/zcoder/postgresql.password` (สิทธิ์ `0600`) เว้นแต่ `ZCODER_POSTGRES_SECRET_SOURCE` จะกำหนดเป็นอย่างอื่น **ห้ามฝังรหัสผ่านลงใน image หรือ `.env`**
-
-## ซ้อมกู้คืนและหลักฐาน Release Gate
-
-รัน drill กับ isolated target เพื่อสร้างหลักฐานที่ผูกกับ SHA ของ release candidate:
+Set these non-secret Compose variables to the dedicated target:
 
 ```bash
-# รัน PITR drill (สร้างไฟล์ docs/evidence/pitr-qualification-<SHA>.json)
-docker exec -it -e CANDIDATE_SHA="$(git rev-parse HEAD)" zPITR /app/scripts/run_restore_drill.sh
-
-# ตรวจสอบไฟล์หลักฐาน
-ls -la docs/evidence/pitr-qualification-*.json
-
-# รัน Release Gate เพื่อยืนยันผล PASS
-python scripts/release_gate.py --check
+export ZCODER_PITR_PGHOST=<dedicated-postgres-host>
+export ZCODER_PITR_NETWORK=<dedicated-docker-network>
+export ZCODER_PITR_PGUSER=zcoder_pitr
+export ZCODER_PITR_PG_MAJOR=16
+export ZCODER_PITR_SECRET_SOURCE=<path-to-mode-0600-password-file>
+export PITR_EVIDENCE_UID="$(id -u)"
+export PITR_EVIDENCE_GID="$(id -g)"
 ```
 
-ไฟล์หลักฐาน JSON ยึดตามสキーマ v1 (`wal_archive_verified`, `restore_drill_passed`, `tested_at` เวลา UTC ชนิด Z, `evidence_sha256` 64-hex) ซึ่ง `scripts/release_gate.py` กำหนดให้ใช้
+The host and network variables are required; Compose has no fallback to the
+shared `zpostgressql` service. The evidence UID/GID keep mode-`0600` drill
+records readable by the invoking host operator without making them
+world-readable. Start the WAL receiver with:
 
-## คำสั่ง操作หลัก
+```bash
+docker compose -p zcoder-pitr -f docker-compose.zpitr.yml up -d --build
+docker compose -p zcoder-pitr -f docker-compose.zpitr.yml logs --tail=100 zpitr
+```
 
-| วัตถุประสงค์ | คำสั่ง |
-|---|---|
-| สตรีม WAL ต่อเนื่อง | `docker compose -f docker-compose.zpitr.yml up -d` |
-| สำรองฐานข้อมูลด้วยตนเอง | `docker exec -it zPITR /app/scripts/run_basebackup.sh` |
-| ซ้อมกู้คืน + สร้างหลักฐาน | `docker exec -it -e CANDIDATE_SHA=<SHA> zPITR /app/scripts/run_restore_drill.sh` |
-| ดูไฟล์ใน WAL archive | `docker run --rm -v zpitr_wal_archive:/archive alpine ls -la /archive` |
+Startup checks database readiness and verifies that the image and primary
+PostgreSQL major versions match before opening the replication stream. Check
+the logs for the WAL receiver to remain connected and inspect the archive
+volume for completed WAL segments.
 
-## ข้อจำกัดสำคัญ
+## Base backup and restore drill
 
-zPITR เป็นเครื่องมือซ้อมกู้คืน (DR rehearsal) และเครื่องมือ Release Gate การรับรอง PITR สำหรับสภาพจริงยังต้องอาศัยการกู้คืนโดยทีม Operations ต่อคลังข้อมูลจริงบน isolated target — การซ้อมในสภาพสังเคราะห์ในเครื่องไม่เพียงพอที่จะผ่านเกณฑ์การปล่อยระดับ production โดยลำพัง
+Run a base backup after confirming the WAL receiver is connected:
 
-## เอกสารที่เกี่ยวข้อง
+```bash
+docker compose -p zcoder-pitr -f docker-compose.zpitr.yml exec zpitr \
+  /app/scripts/run_basebackup.sh
+```
 
-- [`docs/operations/deployment.md`](docs/operations/deployment.md) § zPITR — การติดตั้ง, ตรวจสอบสุขภาพ, การ rollback ของ container
-- [`docs/operations/dr-rehearsal.md`](docs/operations/dr-rehearsal.md) — รันบินซ้อมกู้คืนภัยพิบัติรายไตรมาส
-- [`deploy/docker/zpitr/`](deploy/docker/zpitr/) — คำจำกัดความบริการ zPITR (Dockerfile, entrypoint, สคริปต์, Compose)
-- [`scripts/release_gate.py`](scripts/release_gate.py) — ตรวจสอบเกณฑ์การปล่อยรวมถึงหลักฐาน PITR
+The drill requires a UTC target time that is covered by the selected base
+backup and archived WAL. It starts a PostgreSQL server from the backup in an
+isolated temporary directory, waits for recovery to pause at that exact target,
+and checks the recovered database catalog before emitting local rehearsal
+evidence. If recovery cannot reach the target or validation fails, the command
+exits unsuccessfully and emits no evidence.
+
+```bash
+export CANDIDATE_SHA="$(git rev-parse HEAD)"
+export PITR_TARGET_TIME=2026-12-06T12:00:00Z
+docker compose -p zcoder-pitr -f docker-compose.zpitr.yml exec \
+  -e CANDIDATE_SHA -e PITR_TARGET_TIME zpitr \
+  /app/scripts/run_restore_drill.sh
+```
+
+The generated file is a local drill record only. It does not prove production
+object-storage durability, retention, or application-level correctness and
+must not be used as the Operations release-gate record.
+
+For a repeatable synthetic acceptance check, run:
+
+```bash
+ZCODER_PITR_PG_MAJOR=16 scripts/validate_zpitr_local.sh
+```
+
+This builds a temporary matching PostgreSQL/zPITR pair on an internal Docker
+network, exercises WAL streaming, base backup, and point-in-time recovery, then
+removes only the temporary containers, volumes, network, and image it created.
+It never connects to the configured/shared database and does not qualify
+production PITR.
+
+## Production qualification
+
+Operations must configure and verify an approved external object-storage
+archive, access policy, encryption, retention, monitoring, and rollback. Then
+run a restore into a separate non-production cluster from the production
+archive. Record the archive target and time window, WAL continuity, exact
+candidate SHA, restored-data/application validation, UTC completion time, and
+the SHA-256 of the auditable drill record. Put that exact-candidate record in
+the protected `ZCODER_PITR_EVIDENCE_JSON` Actions variable using the repository
+release procedure. Never create or update that record from a local synthetic
+drill.
