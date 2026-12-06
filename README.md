@@ -7,7 +7,7 @@
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Security](https://img.shields.io/badge/Security-SEC--001%20%E2%86%92%20SEC--011-green.svg)](SECURITY.md)
 [![Docker](https://img.shields.io/badge/Docker-ghcr.io-blue.svg)](https://github.com/cvsz/zcoder/pkgs/container/zcoder)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-zpostgressql-blue.svg)](docs/operations/deployment.md)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-zpostgresql-blue.svg)](docs/operations/deployment.md)
 [![Coverage](https://img.shields.io/badge/Coverage-81.68%25-brightgreen.svg)](https://github.com/cvsz/zcoder/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/cvsz/zcoder)](https://github.com/cvsz/zcoder/releases)
 [![Final Report](https://img.shields.io/badge/Report-Final--Report.md-blue)](Final-Report.md)
@@ -48,7 +48,7 @@ ZCoder คือ **Enterprise AI Coding Platform** ที่ออกแบบ�
 - **GitHub Orchestration** — PR/CI orchestration, bounded repair
 - **Enterprise Control Plane** — multi-tenancy, RBAC, audit, quotas, billing, observability
 - **MCP Server/Client** — Model Context Protocol server over stdio/HTTP/SSE
-- **Database** — SQLite (default, single-user) / PostgreSQL (`zcoder_db`, role `zcoder`) ผ่าน Docker service `zpostgressql`
+- **Database** — SQLite (default, single-user) / PostgreSQL (`zcoder_db`, role `zcoder`) ผ่าน Docker service `zpostgresql`
 
 ---
 
@@ -68,7 +68,7 @@ ZCoder คือ **Enterprise AI Coding Platform** ที่ออกแบบ�
 
 ## Bridge Infrastructure
 
-ZCoder รองรับ **shared PostgreSQL container** (`zpostgressql`) บน Docker network เฉพาะ (`zpostgressql_network`) สำหรับ integration tests และ local development โดยแยก lifecycle จาก repository:
+ZCoder รองรับ **shared PostgreSQL container** (`zpostgresql`) บน Docker network เฉพาะ (`zpostgresql_network`) สำหรับ integration tests และ local development โดยแยก lifecycle จาก repository:
 
 ### Shared PostgreSQL Container
 
@@ -81,13 +81,13 @@ make postgres-status
 ```
 
 **ค่าเริ่มต้นของการกำหนดค่า:**
-- **Container:** `zpostgressql`
-- **Network:** `zpostgressql_network`
+- **Container:** `zpostgresql`
+- **Network:** `zpostgresql_network`
 - **ฐานข้อมูล:** `zcoder_db`
 - **Role:** `zcoder`
-- **Connection:** `postgresql://zcoder@zpostgressql:5432/zcoder_db`
+- **Connection:** `postgresql://zcoder@zpostgresql:5432/zcoder_db`
 
-Compose service เข้าร่วม `zpostgressql_network` และ mount password file ที่สร้างโดย `make postgres-setup` เป็น read-only secret。Container entrypoint จะสร้าง `DATABASE_URL` ขณะรันโดยไม่เขียนรหัสผ่านลงใน `.env`, ภาพ Docker, หรือ command line ให้แก้ไข `ZCODER_POSTGRES_SECRET_SOURCE` เฉพาะเมื่อ password file บน host ใช้ path ที่ไม่ใช่ค่าเริ่มต้นเท่านั้น
+Compose service เข้าร่วม `zpostgresql_network` และ mount password file ที่สร้างโดย `make postgres-setup` เป็น read-only secret。Container entrypoint จะสร้าง `DATABASE_URL` ขณะรันโดยไม่เขียนรหัสผ่านลงใน `.env`, ภาพ Docker, หรือ command line ให้แก้ไข `ZCODER_POSTGRES_SECRET_SOURCE` เฉพาะเมื่อ password file บน host ใช้ path ที่ไม่ใช่ค่าเริ่มต้นเท่านั้น
 
 ### การทดสอบในเครื่องด้วย Shared PostgreSQL
 

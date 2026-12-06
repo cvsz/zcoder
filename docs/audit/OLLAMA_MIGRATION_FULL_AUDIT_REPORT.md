@@ -1,9 +1,9 @@
 # รายงานการตรวจสอบเชิงลึกและการอัปเกรดระบบ ZCoder (Full Audit & Upgrade Report)
 
-**วันที่และเวลา:** 2026-11-23 17:39:00 +07:00  
-**Repository:** `cvsz/zcoder`  
-**Branch:** `feat/ollama-migration-zpostgressql`  
-**Pull Request:** [#254 (refactor: migrate inference to Ollama and standardize zpostgressql)](https://github.com/cvsz/zcoder/pull/254)  
+**วันที่และเวลา:** 2026-11-23 17:39:00 +07:00
+**Repository:** `cvsz/zcoder`
+**Branch:** `feat/ollama-migration-zpostgresql`
+**Pull Request:** [#254 (refactor: migrate inference to Ollama and standardize zpostgresql)](https://github.com/cvsz/zcoder/pull/254)
 **GPG Signed Commit:** `f78ffc951fff348929ef921767f4d59ff21b1807`
 
 ---
@@ -12,7 +12,7 @@
 
 1. **ยกเลิกการใช้วงจร `llama-server` ทั้งระบบ:** ปลดประจำการ binary และ service llama-server (เดิมใช้พอร์ต 8080/9801–9804) และย้ายกระบวนการ local inference ทั้งหมดไปยัง **Ollama loopback service (`http://127.0.0.1:11434`)**
 2. **รองรับโมเดลจากไดเรกทอรี `/zdata/models/`:** ตรวจสอบและลงทะเบียนโมเดล GGUF ทั้งหมดใน `/zdata/models/` ให้ทำงานผ่าน Ollama endpoint
-3. **ปรับเปลี่ยนมาตรฐานฐานข้อมูล PostgreSQL:** ปรับชื่อ container, volume, service และเครือข่าย Docker เป็น `zpostgressql` และ `zpostgressql_network` อย่างเป็นเอกภาพทั่วทั้งโครงการ
+3. **ปรับเปลี่ยนมาตรฐานฐานข้อมูล PostgreSQL:** ปรับชื่อ container, volume, service และเครือข่าย Docker เป็น `zpostgresql` และ `zpostgresql_network` อย่างเป็นเอกภาพทั่วทั้งโครงการ
 4. **อัปเดตเอกสารและคอนฟิกูเรชันทั้งหมด:** ปรับปรุง Docker Compose, Makefile, Scripts, Configs และเอกสารในไดเรกทอรี `docs/` และ `README.md`
 5. **ทดสอบและยืนยันผลความถูกต้องทั้งระบบ:** รัน Focused Unit Tests, End-to-End Tests และ Lint Check 100%
 
@@ -43,22 +43,22 @@
 - **`zcoder-max.gguf`** (9.2B BF16, Context: 262K) — Tag: `zcoder-max:latest`
 - **`zcoder-promax.gguf`** (27.3B Q4_K_M, Context: 262K) — Tag: `zcoder-promax:latest`
 
-### 2.3 การปรับชื่อฐานข้อมูล `zpostgressql` และ Network `zpostgressql_network`
+### 2.3 การปรับชื่อฐานข้อมูล `zpostgresql` และ Network `zpostgresql_network`
 ดำเนินการเปลี่ยนชื่อครอบคลุมทั้งโครงการ:
 - **`docker-compose.yml` & `docker-compose.zpitr.yml`**:
-  - Service/Container: `zpostgressql`
-  - Volume: `zpostgressql_data`
-  - Network: `zpostgressql_network`
+  - Service/Container: `zpostgresql`
+  - Volume: `zpostgresql_data`
+  - Network: `zpostgresql_network`
   - Container `zcoder` ผูกกับ `network_mode: "service:ollama"`
 - **`.env.example` & `README.md`**:
-  - ปรับ connection string เริ่มต้นเป็น `postgresql://zcoder@zpostgressql:5432/zcoder_db`
+  - ปรับ connection string เริ่มต้นเป็น `postgresql://zcoder@zpostgresql:5432/zcoder_db`
 - **`scripts/local_postgres.py`**:
-  - ปรับ network alias และ Docker network เป็น `zpostgressql_network`
+  - ปรับ network alias และ Docker network เป็น `zpostgresql_network`
 - **`docker-resource-audit.sh` & `fix-zpitr.sh`**:
-  - ตรวจสอบ container `zpostgressql` และ network `zpostgressql_network`
+  - ตรวจสอบ container `zpostgresql` และ network `zpostgresql_network`
 
 ### 2.4 การอัปเดตเอกสารโครงการทั้งหมด
-- **`README.md`**: ปรับสถาปัตยกรรม Local AI และ Bridge Infrastructure ให้สะท้อนการใช้ Ollama และ `zpostgressql`
+- **`README.md`**: ปรับสถาปัตยกรรม Local AI และ Bridge Infrastructure ให้สะท้อนการใช้ Ollama และ `zpostgresql`
 - **`GEMINI.md`**: ยืนยันการเป็น runtime เดียวที่ใช้งาน (`http://127.0.0.1:11434`)
 - **`Makefile`**: ปรับคำสั่ง `docker-up`, `docker-run`, `docker-logs`, `postgres-setup`, `postgres-status`
 - **`docs/`**: อัปเดตไฟล์คู่มือทั้งหมดใน `docs/guides/`, `docs/operations/`, `docs/engineering/`, `docs/audit/`
@@ -90,5 +90,5 @@
 
 - **GPG Signing:** ลงนามด้วยคีย์ `0C54E869DE49D872` (cvsz zcoder signing)
 - **สถานะลายเซ็น:** `Good signature from "cvsz (zcoder signing) <seaza@msn.com>"`
-- **Git Branch:** `feat/ollama-migration-zpostgressql`
+- **Git Branch:** `feat/ollama-migration-zpostgresql`
 - **GitHub Pull Request:** [https://github.com/cvsz/zcoder/pull/254](https://github.com/cvsz/zcoder/pull/254)

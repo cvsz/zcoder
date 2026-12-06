@@ -12,12 +12,11 @@ import sys
 from pathlib import Path
 from urllib.parse import quote
 
-CONTAINER = os.environ.get("ZCODER_POSTGRES_CONTAINER", "zpostgressql")
-CONTAINER_FALLBACKS = () if os.environ.get("ZCODER_POSTGRES_CONTAINER") else ("zpostgressql",)
+CONTAINER = os.environ.get("ZCODER_POSTGRES_CONTAINER", "zpostgresql")
 ROLE = "zcoder"
 DATABASE = "zcoder_db"
 PREVIOUS_DATABASE = "zcoder_db"
-POSTGRES_NETWORK = "zpostgressql_network"
+POSTGRES_NETWORK = "zpostgresql_network"
 PASSWORD_FILE = Path.home() / ".config" / "zcoder" / "postgresql.password"
 
 # Static provisioning template. Values are rendered with str.format: ROLE and
@@ -47,16 +46,13 @@ def _run(command: list[str], *, input_text: str | None = None) -> subprocess.Com
 
 
 def _container_name() -> str:
-    for name in (CONTAINER, *CONTAINER_FALLBACKS):
-        try:
-            result = _run(["docker", "inspect", "--format", "{{.State.Running}}", name])
-        except subprocess.CalledProcessError:
-            continue
-        if result.stdout.strip().lower() == "true":
-            return name
-    raise RuntimeError(
-        f"No running PostgreSQL Docker container found among {(CONTAINER, *CONTAINER_FALLBACKS)}"
-    )
+    try:
+        result = _run(["docker", "inspect", "--format", "{{.State.Running}}", CONTAINER])
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(f"PostgreSQL Docker container {CONTAINER!r} was not found") from exc
+    if result.stdout.strip().lower() != "true":
+        raise RuntimeError(f"PostgreSQL Docker container {CONTAINER!r} is not running")
+    return CONTAINER
 
 
 def _ensure_global_network(name: str) -> None:
@@ -74,7 +70,7 @@ def _ensure_global_network(name: str) -> None:
         ]
     )
     if inspect.stdout.strip() != "connected":
-        _run(["docker", "network", "connect", "--alias", "zpostgressql", POSTGRES_NETWORK, name])
+        _run(["docker", "network", "connect", "--alias", "zpostgresql", POSTGRES_NETWORK, name])
 
 
 def _container_ip() -> str:
