@@ -12,25 +12,19 @@ Tests real:
 """
 
 import multiprocessing
-import os
 import time
 
-import psycopg2
 import pytest
 
+from tests.postgres_test_support import configured_test_database_url, postgres_is_available
 from zcoder.infrastructure.stores.postgres import PostgresControlPlaneStore
 from zcoder.services.agent_runtime import Job, JobStatus
 
-PG_URL = os.environ.get("TEST_DATABASE_URL", "postgresql://postgres:postgres@172.17.0.2:5432/zcoder")
+PG_URL = configured_test_database_url()
 
 
 def pg_is_available():
-    try:
-        conn = psycopg2.connect(PG_URL, connect_timeout=2)
-        conn.close()
-        return True
-    except Exception:
-        return False
+    return postgres_is_available(PG_URL)
 
 
 pytestmark = pytest.mark.skipif(not pg_is_available(), reason="PostgreSQL test container not reachable")
@@ -38,6 +32,8 @@ pytestmark = pytest.mark.skipif(not pg_is_available(), reason="PostgreSQL test c
 
 @pytest.fixture(scope="module")
 def pg_store():
+    if PG_URL is None:
+        pytest.skip("TEST_DATABASE_URL is required for live PostgreSQL tests")
     store = PostgresControlPlaneStore(dsn=PG_URL)
     store.init_schema()
     yield store
@@ -46,6 +42,8 @@ def pg_store():
 
 def _worker_claim_loop(worker_name: str, duration_sec: float, claimed_list, error_list):
     try:
+        if PG_URL is None:
+            raise RuntimeError("TEST_DATABASE_URL is required for live PostgreSQL tests")
         store = PostgresControlPlaneStore(dsn=PG_URL)
         end_time = time.time() + duration_sec
         while time.time() < end_time:

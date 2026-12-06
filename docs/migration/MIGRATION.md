@@ -39,11 +39,47 @@ A typo in the PostgreSQL host name was fixed:
 
 ```bash
 # Old (typo)
-export ZCODER_POSTGRES_HOST=zpostgresql
+export ZCODER_POSTGRES_HOST=zpostgressql
 
 # New (correct)
 export ZCODER_POSTGRES_HOST=zpostgresql
 ```
+
+#### Existing PostgreSQL volume migration
+
+The old Compose volume was `<project>_zpostgressql_data`; the current volume is
+`<project>_zpostgresql_data`. Back up the ZCoder database before upgrading:
+
+```bash
+umask 077
+mkdir -p "$HOME/.local/backups/zcoder"
+backup="$HOME/.local/backups/zcoder/zcoder_db-$(date +%Y%m%d-%H%M%S).dump"
+docker exec zpostgressql pg_dump --format=custom -U zcoder -d zcoder_db > "$backup"
+sha256sum "$backup" > "$backup.sha256"
+pg_restore --list "$backup" >/dev/null
+```
+
+Then run `make postgres-setup`. It creates `zpostgresql_network` when needed,
+stops containers using the legacy volume, copies the stopped PostgreSQL data
+directory to the new Compose volume, verifies the copy, and starts
+`zpostgresql`. The legacy volume and stopped legacy container are retained for
+rollback. If both volumes exist but the new one is not a valid PostgreSQL data
+directory, setup fails closed and leaves both volumes untouched.
+
+Verify `make postgres-status` and the expected application tables before
+resuming dependent services. To roll back, stop the new service and start the
+retained old container; then check out the previous ZCoder revision:
+
+```bash
+docker compose stop zpostgresql
+docker start zpostgressql
+```
+
+This rollback returns to the pre-cutover database snapshot. If the new service
+accepted writes after cutover, stop writes and take a fresh backup before
+rolling back; otherwise those post-cutover writes will not be present in the
+old volume. Do not remove the old container or volume until the migrated
+database and its backup have been verified and the rollback window has ended.
 
 ### Checking compatibility
 
@@ -179,6 +215,7 @@ If you were running ZCoder as a standalone container:
 docker run --rm zcoder:latest -p "Your prompt"
 
 # New
+make postgres-setup
 docker compose up -d
 docker compose run --rm zcoder -p "Your prompt"
 ```
@@ -242,6 +279,7 @@ pip install -e .
 
 # Or reinstall the previous Docker image
 docker compose pull zcoder:previous-tag
+make postgres-setup
 docker compose up -d
 ```
 

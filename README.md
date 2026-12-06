@@ -91,6 +91,10 @@ Compose service เข้าร่วม `zpostgresql_network` และ mount p
 
 ### การทดสอบในเครื่องด้วย Shared PostgreSQL
 
+`make postgres-setup` creates the disposable `zcoder_test_db`. The helper
+routes pytest commands to that database through both `DATABASE_URL` and
+`TEST_DATABASE_URL`; application commands continue to use `zcoder_db`.
+
 ```bash
 # รัน integration tests กับ shared PostgreSQL
 python scripts/local_postgres.py run -- python -m pytest tests/integration -q

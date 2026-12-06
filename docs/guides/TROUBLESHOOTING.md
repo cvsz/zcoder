@@ -94,6 +94,9 @@ docker info
 # Build the image
 docker compose build zcoder
 
+# Ensure the shared PostgreSQL network and service exist
+make postgres-setup
+
 # Check logs
 docker compose logs zcoder
 docker compose logs ollama

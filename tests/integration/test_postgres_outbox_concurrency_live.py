@@ -7,24 +7,18 @@ duplicate delivery.
 """
 
 import multiprocessing
-import os
 import time
 
-import psycopg2
 import pytest
 
+from tests.postgres_test_support import configured_test_database_url, postgres_is_available
 from zcoder.infrastructure.stores.postgres import PostgresControlPlaneStore
 
-PG_URL = os.environ.get("TEST_DATABASE_URL", "postgresql://postgres:postgres@172.17.0.2:5432/zcoder")
+PG_URL = configured_test_database_url()
 
 
 def pg_is_available():
-    try:
-        conn = psycopg2.connect(PG_URL, connect_timeout=2)
-        conn.close()
-        return True
-    except Exception:
-        return False
+    return postgres_is_available(PG_URL)
 
 
 pytestmark = pytest.mark.skipif(not pg_is_available(), reason="PostgreSQL test container not reachable")
@@ -33,6 +27,8 @@ pytestmark = pytest.mark.skipif(not pg_is_available(), reason="PostgreSQL test c
 def _process_outbox_once(delivered, errors):
     store = None
     try:
+        if PG_URL is None:
+            raise RuntimeError("TEST_DATABASE_URL is required for live PostgreSQL tests")
         store = PostgresControlPlaneStore(dsn=PG_URL)
 
         def handler(action, payload):
@@ -49,6 +45,8 @@ def _process_outbox_once(delivered, errors):
 
 
 def test_concurrent_outbox_workers_do_not_duplicate_delivery():
+    if PG_URL is None:
+        pytest.skip("TEST_DATABASE_URL is required for live PostgreSQL tests")
     store = PostgresControlPlaneStore(dsn=PG_URL)
     store.init_schema()
     try:

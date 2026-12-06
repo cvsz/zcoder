@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from tests.postgres_test_support import configured_test_database_url
 from zcoder.agent.optimization.cost import classify_complexity, select_model
 from zcoder.agent.optimization.local_tokens import LocalTokenEstimator
 from zcoder.agent.optimization.prompt import clear_optimize_cache, get_optimize_cache_stats, optimize
@@ -17,7 +17,7 @@ from zcoder.agent.orchestration.workflow import WorkflowEngine
 from zcoder.domain.models.legacy_job import Job, JobStatus
 from zcoder.infrastructure.stores.postgres import PostgresControlPlaneStore
 
-TEST_DSN = os.environ.get("TEST_DATABASE_URL") or os.environ.get("DATABASE_URL")
+TEST_DSN = configured_test_database_url()
 
 
 def _pg_reachable() -> bool:

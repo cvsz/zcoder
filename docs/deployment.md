@@ -147,6 +147,7 @@ scripts/model-server stop zcoder-promax
 ไฟล์ `docker-compose.yml` ถูกกำหนดไว้แล้ว ให้ตั้งค่าตัวแปรสภาพแวดล้อมใน `.env` ก่อนรัน:
 
 ```bash
+make postgres-setup
 docker compose up -d
 ```
 

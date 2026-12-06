@@ -1,22 +1,15 @@
 import multiprocessing
-import os
 import unittest
 
-import psycopg2
 import pytest
 
+from tests.postgres_test_support import configured_test_database_url, postgres_is_available
 from zcoder.domain.models.engineering import EngineeringTask
 from zcoder.infrastructure.stores.postgres_engineering import PostgresEngineeringStore
 
 
 def _pg_available() -> bool:
-    dsn = os.environ.get("DATABASE_URL", "postgresql://zcoder:zcoder@zpostgresql:5432/zcoder_db")
-    try:
-        conn = psycopg2.connect(dsn, connect_timeout=2)
-        conn.close()
-        return True
-    except Exception:
-        return False
+    return postgres_is_available(configured_test_database_url())
 
 
 pytestmark = pytest.mark.skipif(not _pg_available(), reason="PostgreSQL instance not reachable")
@@ -31,7 +24,9 @@ def worker(dsn, results):
 
 class TestMultiWorkerContention(unittest.TestCase):
     def setUp(self):
-        self.dsn = os.environ.get("DATABASE_URL", "postgresql://zcoder:zcoder@zpostgresql:5432/zcoder_db")
+        self.dsn = configured_test_database_url()
+        if self.dsn is None:
+            self.skipTest("TEST_DATABASE_URL is required for PostgreSQL integration tests")
         self.store = PostgresEngineeringStore(dsn=self.dsn)
         self.store.init_schema()
         # Clean tasks

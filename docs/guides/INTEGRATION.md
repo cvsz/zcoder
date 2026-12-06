@@ -195,6 +195,7 @@ services:
 ### Building the image
 
 ```bash
+make postgres-setup
 docker compose build zcoder
 docker compose up -d
 ```

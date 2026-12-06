@@ -10,7 +10,6 @@ schema objects or credentials are read or modified.
 from __future__ import annotations
 
 import importlib
-import os
 import time
 import uuid
 from collections.abc import Iterator
@@ -18,6 +17,7 @@ from typing import Any
 
 import pytest
 
+from tests.postgres_test_support import configured_test_database_url
 from zcoder.domain.models.engineering import Attempt, Checkpoint, EngineeringTask, TaskStatus
 from zcoder.infrastructure.stores.sqlite_engineering import SQLiteEngineeringStore
 
@@ -29,9 +29,9 @@ def _dsn_with_search_path(dsn: str, schema: str) -> str:
 
 
 def _postgres_store() -> Iterator[tuple[Any, list[str]]]:
-    dsn = os.environ.get("DATABASE_URL", "")
+    dsn = configured_test_database_url()
     if not dsn:
-        pytest.skip("DATABASE_URL PostgreSQL instance not configured")
+        pytest.skip("TEST_DATABASE_URL PostgreSQL instance not configured")
         return
 
     postgres_driver: Any = None

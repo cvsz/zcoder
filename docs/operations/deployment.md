@@ -41,6 +41,17 @@ make postgres-setup
 make postgres-status
 ```
 
+`make postgres-setup` creates the external network and starts the database
+service on a fresh machine. When it finds the previous Compose data volume, it
+stops its consumers, copies the data into the renamed volume, verifies the
+copy, and retains the source volume and old container for rollback. Back up
+first and follow the [PostgreSQL migration procedure](../migration/MIGRATION.md#existing-postgresql-volume-migration).
+
+The setup command also provisions `zcoder_test_db`. PostgreSQL test commands
+run through `scripts/local_postgres.py run` use that database for both
+`DATABASE_URL` and `TEST_DATABASE_URL`; application commands continue to use
+`zcoder_db`.
+
 The ZCoder Compose stack joins the external `zpostgresql_network` and mounts
 the dedicated role's password file as a read-only Compose secret. The
 container entrypoint derives `DATABASE_URL` in memory for `zcoder_db`/`zcoder`;
