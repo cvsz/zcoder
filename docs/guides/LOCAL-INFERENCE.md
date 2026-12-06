@@ -18,6 +18,14 @@ Available models read from `/zdata/models/`:
 - `zcoder-max` (`zcoder-max.gguf`)
 - `zcoder-promax` (`zcoder-promax.gguf`)
 
+For host-based ZCoder use, copy `.env.example` to `.env`, set
+`ZCODER_CTX_SIZE` to a value supported by the machine, and run
+`make ollama-setup`. This creates a ZCoder-specific Ollama alias with that
+context size and updates `ZCODER_MODEL`; the source model remains unchanged.
+The target also saves the base model as `ZCODER_DOCKER_MODEL`, so Docker keeps
+using the unmodified model name in its separate Ollama store. The configured
+source model must already exist in the host Ollama store.
+
 ## Run with Docker Compose
 
 Docker Compose starts a dedicated `ollama` service and runs ZCoder
@@ -46,11 +54,16 @@ The default settings are:
 ## Configure ZCoder when running from source
 
 ```bash
-export ZCODER_BASE_URL=http://127.0.0.1:11434/v1
-export OLLAMA_BASE_URL=http://127.0.0.1:11434
-export ZCODER_MODEL=zcoder-pro
-export ZCODER_PROVIDER=ollama
-zcoder -p "Review the supplied source code"
+make run ARGS='-p "Review the supplied source code"'
+```
+
+Local `make run`, `make start`, `make api`, and `make start-api` load settings
+from `.env` without evaluating it as shell code. Bind web and API servers to
+`127.0.0.1` for local-only access, for example:
+
+```bash
+make HOST=127.0.0.1 PORT=8420 start
+make API_HOST=127.0.0.1 API_PORT=8088 start-api
 ```
 
 The model identifier is a local request label. The weights come from the GGUF

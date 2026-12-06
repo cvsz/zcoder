@@ -8,7 +8,7 @@
 	worker start-worker stop-worker restart-worker status-worker logs-worker \
 	stop-all restart-all start-all status-all \
 	build start stop restart update upgrade status logs \
-	postgres-setup postgres-status \
+	postgres-setup postgres-status ollama-setup \
 	opencode opencode-prompt opencode-free-prompt opencode-bg opencode-free-bg opencode-models opencode-free-models opencode-nvidia-models opencode-kilo-models \
 	docker-build docker-up docker-run docker-down docker-logs \
 	clean
@@ -595,7 +595,7 @@ full-build-desktop: check build-desktop-force
 # Execution & Runtime (CLI / GUI / TUI / Health)
 # ──────────────────────────────────────────────────────────────────────────────
 run:
-	$(PYTHON) main.py
+	$(PYTHON) -m dotenv -f .env run -- $(PYTHON) main.py $(ARGS)
 
 gui:
 	$(PYTHON) main.py --gui
@@ -604,25 +604,31 @@ tui:
 	$(PYTHON) main.py --tui
 
 health:
-	$(PYTHON) main.py --health-check
+	$(PYTHON) -m dotenv -f .env run -- $(PYTHON) main.py --health-check
 
 # ──────────────────────────────────────────────────────────────────────────────
 # API Server (REST/API)
 # ──────────────────────────────────────────────────────────────────────────────
 api:
-	HOST=$(API_HOST) PORT=$(API_PORT) $(PYTHON) scripts/local_postgres.py run -- $(PYTHON) -m zcoder.api.server
+	$(PYTHON) -m dotenv -f .env run -- env HOST=$(API_HOST) PORT=$(API_PORT) $(PYTHON) scripts/local_postgres.py run -- $(PYTHON) -m zcoder.api.server
 
 start-api:
 	@if [ -f $(API_PID_FILE) ] && kill -0 $$(cat $(API_PID_FILE)) 2>/dev/null; then echo "API already running: $$(cat $(API_PID_FILE))"; exit 1; fi
 	@mkdir -p logs
-	@setsid nohup sh -c 'HOST=$(API_HOST) PORT=$(API_PORT) $(PYTHON) scripts/local_postgres.py run -- $(PYTHON) -m zcoder.api.server' < /dev/null > $(API_LOG_FILE) 2>&1 & echo $$! > $(API_PID_FILE)
-	@sleep 1
-	@kill -0 $$(cat $(API_PID_FILE)) 2>/dev/null || { echo "API server startup failed; see $(API_LOG_FILE)"; rm -f $(API_PID_FILE); exit 1; }
+	@nohup setsid sh -c 'echo $$$$ > $(API_PID_FILE); exec $(PYTHON) -m dotenv -f .env run -- env HOST=$(API_HOST) PORT=$(API_PORT) $(PYTHON) scripts/local_postgres.py run -- $(PYTHON) -m zcoder.api.server' < /dev/null > $(API_LOG_FILE) 2>&1 &
+	@for attempt in 1 2 3 4 5 6 7 8 9 10; do [ -s $(API_PID_FILE) ] && break; sleep 0.1; done
+	@test -s $(API_PID_FILE) || { echo "API launcher failed to write its PID; see $(API_LOG_FILE)"; exit 1; }
+	@PID=$$(cat $(API_PID_FILE)); READY=0; for attempt in 1 2 3 4 5 6 7 8 9 10; do \
+		if ! kill -0 $$PID 2>/dev/null; then break; fi; \
+		if curl --silent --fail --max-time 2 http://$(API_HOST):$(API_PORT)/health/ready >/dev/null; then READY=1; break; fi; \
+		sleep 1; \
+	done; \
+	if [ "$$READY" != 1 ]; then echo "API server did not become ready; see $(API_LOG_FILE)"; /bin/kill -- -$$PID 2>/dev/null || true; rm -f $(API_PID_FILE); exit 1; fi
 	@echo "API server started: http://$(API_HOST):$(API_PORT) (PID: $$(cat $(API_PID_FILE)))"
 
 stop-api:
 	@if [ ! -f $(API_PID_FILE) ]; then echo "API server not running"; exit 0; fi
-	@PID=$$(cat $(API_PID_FILE)); if kill -0 $$PID 2>/dev/null; then kill $$PID; fi
+	@PID=$$(cat $(API_PID_FILE)); if /bin/kill -0 -- -$$PID 2>/dev/null; then /bin/kill -- -$$PID; elif kill -0 $$PID 2>/dev/null; then kill $$PID; fi
 	@rm -f $(API_PID_FILE)
 	@echo "API server stopped"
 
@@ -638,12 +644,12 @@ logs-api:
 # Background Queue Worker
 # ──────────────────────────────────────────────────────────────────────────────
 worker:
-	$(PYTHON) scripts/local_postgres.py run -- $(PYTHON) -m zcoder.worker.process $(WORKER_ARGS)
+	$(PYTHON) -m dotenv -f .env run -- $(PYTHON) scripts/local_postgres.py run -- $(PYTHON) -m zcoder.worker.process $(WORKER_ARGS)
 
 start-worker:
 	@if [ -f $(WORKER_PID_FILE) ] && kill -0 $$(cat $(WORKER_PID_FILE)) 2>/dev/null; then echo "Worker already running: $$(cat $(WORKER_PID_FILE))"; exit 1; fi
 	@mkdir -p logs
-	@setsid nohup $(PYTHON) scripts/local_postgres.py run -- $(PYTHON) -m zcoder.worker.process $(WORKER_ARGS) < /dev/null > $(WORKER_LOG_FILE) 2>&1 & echo $$! > $(WORKER_PID_FILE)
+	@setsid nohup $(PYTHON) -m dotenv -f .env run -- $(PYTHON) scripts/local_postgres.py run -- $(PYTHON) -m zcoder.worker.process $(WORKER_ARGS) < /dev/null > $(WORKER_LOG_FILE) 2>&1 & echo $$! > $(WORKER_PID_FILE)
 	@sleep 1
 	@kill -0 $$(cat $(WORKER_PID_FILE)) 2>/dev/null || { echo "Worker startup failed; see $(WORKER_LOG_FILE)"; rm -f $(WORKER_PID_FILE); exit 1; }
 	@echo "Worker started (PID: $$(cat $(WORKER_PID_FILE)))"
@@ -707,14 +713,15 @@ start:
 	@if [ -f $(PID_FILE) ] && kill -0 $$(cat $(PID_FILE)) 2>/dev/null; then echo "already running: $$(cat $(PID_FILE))"; exit 1; fi
 	@test -x $(WEB_UVICORN) || { echo "run 'make build' first"; exit 1; }
 	@mkdir -p logs
-	@setsid nohup $(WEB_UVICORN) webapp.backend.server:app --app-dir . --host $(HOST) --port $(PORT) < /dev/null > $(LOG_FILE) 2>&1 & echo $$! > $(PID_FILE)
+	@nohup setsid sh -c 'echo $$$$ > $(PID_FILE); exec $(WEB_PY) -m dotenv -f .env run -- $(WEB_UVICORN) webapp.backend.server:app --app-dir . --host $(HOST) --port $(PORT)' < /dev/null > $(LOG_FILE) 2>&1 &
 	@sleep 1
-	@kill -0 $$(cat $(PID_FILE)) 2>/dev/null || { echo "web startup failed; see $(LOG_FILE)"; rm -f $(PID_FILE); exit 1; }
+	@PID=$$(cat $(PID_FILE)); /bin/kill -0 -- -$$PID 2>/dev/null || { echo "web startup failed; see $(LOG_FILE)"; rm -f $(PID_FILE); exit 1; }
+	@curl --silent --show-error --fail --max-time 5 http://$(HOST):$(PORT)/ >/dev/null || { echo "web server did not become ready; see $(LOG_FILE)"; /bin/kill -- -$$(cat $(PID_FILE)) 2>/dev/null || true; rm -f $(PID_FILE); exit 1; }
 	@echo "started: http://$(HOST):$(PORT)"
 
 stop:
 	@if [ ! -f $(PID_FILE) ]; then echo "not running"; exit 0; fi
-	@PID=$$(cat $(PID_FILE)); if kill -0 $$PID 2>/dev/null; then kill $$PID; fi
+	@PID=$$(cat $(PID_FILE)); if /bin/kill -0 -- -$$PID 2>/dev/null; then /bin/kill -- -$$PID; elif kill -0 $$PID 2>/dev/null; then kill $$PID; fi
 	@rm -f $(PID_FILE)
 
 restart: stop start
@@ -748,6 +755,9 @@ postgres-setup:
 
 postgres-status:
 	$(PYTHON) scripts/local_postgres.py status
+
+ollama-setup:
+	$(PYTHON) scripts/setup_local_ollama_model.py
 
 # ──────────────────────────────────────────────────────────────────────────────
 # OpenCode Integration

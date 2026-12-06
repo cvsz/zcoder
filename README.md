@@ -517,6 +517,8 @@ If `.env` already exists, keep it and update only the required model settings.
 
 Use `ZCODER_MODEL=zcoder-flash` (or `zcoder-pro`, `zcoder-max`, `zcoder-promax`) in `.env`
 to select the desired model. GGUF models are read from `/zdata/models/`.
+For host-based runs, use `make ollama-setup` to create a context-sized local
+alias while keeping Docker pointed at the original model name.
 See [QUICKSTART.md](docs/guides/QUICKSTART.md) and
 [Local Inference Configuration](docs/guides/LOCAL-INFERENCE.md).
 
