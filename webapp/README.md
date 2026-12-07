@@ -60,8 +60,13 @@ expose the backend directly to the internet.
 
 ```bash
 pip install -r requirements.txt -r webapp/requirements-web.txt
-uvicorn webapp.backend.server:app --app-dir . --host 127.0.0.1 --port 8420
+uvicorn webapp.backend.server:app --app-dir . --host 0.0.0.0 --port 8420
 ```
+
+Use `0.0.0.0` when Windows 11 needs to reach the server running in Ubuntu on
+WSL2. Keep `ZCODER_WEB_API_KEY` configured and do not expose the backend to a
+public network. Use `127.0.0.1` only when the console is intended to be
+reachable from Ubuntu itself.
 
 ## API surface
 

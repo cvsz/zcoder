@@ -14,7 +14,7 @@ and modules `main.py` already uses:
     health.py                -> run_health_check (used for Docker/orchestrator
                                  probes and the CLI's --health-check flag)
 
-Run with:  uvicorn webapp.backend.server:app --host 127.0.0.1 --port 8420
+Run with:  uvicorn webapp.backend.server:app --host 0.0.0.0 --port 8420
 (or just `make start`, see the project Makefile).
 """
 
