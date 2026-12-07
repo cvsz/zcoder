@@ -391,3 +391,36 @@ def test_model_download_returns_client_error_for_private_destination(client, mon
 
     assert response.status_code == 400
     assert "private destination" not in response.text
+
+
+@pytest.mark.parametrize(
+    "filename", ["../outside.gguf", r"..\outside.gguf", "/etc/passwd", "..%2foutside.gguf"]
+)
+def test_model_download_rejects_path_traversal_filename(client, monkeypatch, filename):
+    opened = []
+    monkeypatch.setattr(outbound_security, "validate_external_http_url", lambda _url: None)
+    monkeypatch.setattr(
+        outbound_security, "safe_external_urlopen", lambda *args, **kwargs: opened.append(args)
+    )
+
+    response = client.post(
+        "/api/models/download",
+        json={"url": "https://models.example/model.gguf", "filename": filename},
+    )
+
+    assert response.status_code == 400
+    assert opened == []
+
+
+@pytest.mark.parametrize("path", ["%2e%2e%2foutside.gguf", "%2e%2e%5coutside.gguf"])
+def test_model_download_rejects_encoded_path_traversal_from_url(client, monkeypatch, path):
+    opened = []
+    monkeypatch.setattr(outbound_security, "validate_external_http_url", lambda _url: None)
+    monkeypatch.setattr(
+        outbound_security, "safe_external_urlopen", lambda *args, **kwargs: opened.append(args)
+    )
+
+    response = client.post("/api/models/download", json={"url": f"https://models.example/{path}"})
+
+    assert response.status_code == 400
+    assert opened == []
