@@ -9,67 +9,84 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <!-- Bootstrap 4 (required by AdminLTE 3) -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/css/bootstrap.min.css" />
-  <!-- FontAwesome 6 -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
-  <!-- AdminLTE 3.2 -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/admin-lte/3.2.0/css/adminlte.min.css" />
+  <!-- AdminLTE 4.10.4 includes Bootstrap 5.3.9 -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.2/font/bootstrap-icons.min.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/admin-lte@4.10.4/dist/css/adminlte.min.css" />
   <!-- ZCoder custom styles -->
   <link rel="stylesheet" href="style.css" />
+  <script>
+    try {
+      const theme = localStorage.getItem("zcoder-theme") === "light" ? "light" : "dark";
+      document.documentElement.dataset.theme = theme;
+      document.documentElement.dataset.bsTheme = theme;
+    } catch {}
+  </script>
 </head>
-<body class="hold-transition sidebar-mini layout-fixed layout-navbar-fixed">
-<div class="wrapper">
+<body class="layout-fixed sidebar-expand-lg bg-body-tertiary">
+<div class="app-wrapper">
 
   <!-- Navbar -->
-  <nav class="main-header navbar navbar-expand navbar-white navbar-light">
-    <ul class="navbar-nav mr-auto">
+  <nav class="app-header navbar navbar-expand bg-body">
+    <ul class="navbar-nav me-auto">
+      <li class="nav-item">
+        <a class="nav-link" data-lte-toggle="sidebar" href="#" role="button" aria-label="Toggle navigation">
+          <i class="bi bi-list"></i>
+        </a>
+      </li>
       <li class="nav-item d-none d-sm-inline-block">
         <a href="./" class="nav-link">
-          <i class="nav-icon fas fa-terminal"></i> <strong>ZCoder</strong>
+          <i class="nav-icon bi bi-terminal"></i> <strong>ZCoder</strong>
         </a>
       </li>
     </ul>
-    <ul class="navbar-nav ml-auto">
+    <ul class="navbar-nav ms-auto">
       <li class="nav-item">
-        <a class="nav-link" data-widget="control-sidebar" data-slide="true" aria-label="Toggle settings"><i class="fas fa-cog"></i></a>
+        <button class="nav-link border-0 bg-transparent" type="button" data-bs-toggle="offcanvas" data-bs-target="#settingsPanel" aria-controls="settingsPanel" aria-label="Toggle settings"><i class="bi bi-gear"></i></button>
       </li>
       <li class="nav-item dropdown">
-        <a class="nav-link" data-widget="fullscreen" aria-label="Toggle fullscreen"><i class="fas fa-expand-arrows-alt"></i></a>
+        <a class="nav-link" data-lte-toggle="fullscreen" href="#" role="button" aria-label="Toggle fullscreen"><i class="bi bi-arrows-fullscreen"></i></a>
       </li>
     </ul>
   </nav>
   <!-- /.navbar -->
 
   <!-- Main Sidebar -->
-  <aside class="main-sidebar sidebar-dark-primary elevation-4" style="background: #07110d;">
-    <a href="./" class="brand-link" style="background: #07110d;">
-      <span class="brand-text font-weight-light">ZCoder Engineering Console</span>
-    </a>
-    <div class="sidebar">
-      <nav class="mt-2">
-        <ul class="nav nav-pills nav-sidebar flex-column nav-flat" data-widget="treeview" role="menu" data-accordion="false">
-          <li class="nav-item menu-open">
+  <aside class="app-sidebar bg-body-secondary shadow">
+    <div class="sidebar-brand">
+      <a href="./" class="brand-link">
+        <span class="brand-text fw-light">ZCoder Engineering Console</span>
+      </a>
+    </div>
+    <div class="sidebar-wrapper">
+      <nav class="mt-2" aria-label="Main navigation">
+        <ul class="nav sidebar-menu flex-column" data-lte-toggle="treeview" role="menu" data-accordion="false">
+          <li class="nav-item">
             <a href="#workspace" class="nav-link active">
-              <i class="nav-icon fas fa-code"></i>
+              <i class="nav-icon bi bi-code-slash"></i>
               <p>Workspace</p>
             </a>
           </li>
           <li class="nav-item">
             <a href="#sessions" class="nav-link">
-              <i class="nav-icon fas fa-history"></i>
+              <i class="nav-icon bi bi-clock-history"></i>
               <p>Sessions</p>
             </a>
           </li>
           <li class="nav-item">
             <a href="#capabilities" class="nav-link">
-              <i class="nav-icon fas fa-cogs"></i>
+              <i class="nav-icon bi bi-gears"></i>
               <p>Capabilities</p>
             </a>
           </li>
           <li class="nav-item">
-            <a href="#" class="nav-link" data-widget="control-sidebar" data-slide="true">
-              <i class="nav-icon fas fa-cog"></i>
+            <a href="#operations" class="nav-link">
+              <i class="nav-icon bi bi-graph-up"></i>
+              <p>Operations</p>
+            </a>
+          </li>
+          <li class="nav-item">
+            <a href="#settingsPanel" class="nav-link" data-bs-toggle="offcanvas" role="button">
+              <i class="nav-icon bi bi-gear"></i>
               <p>Settings</p>
             </a>
           </li>
@@ -77,65 +94,18 @@
       </nav>
     </div>
   </aside>
-  <!-- /.main-sidebar -->
-
-  <!-- Control Sidebar -->
-  <aside class="control-sidebar control-sidebar-dark" style="background: #0d1c16;">
-    <div class="p-3">
-      <h5 class="control-sidebar-heading text-light">Run Configuration</h5>
-      <div class="mb-3">
-        <label class="form-label text-muted small">Model</label>
-        <select id="modelSelect" class="form-control form-control-sm"><option>Connect API to load models</option></select>
-      </div>
-      <div class="row mb-3">
-        <div class="col-6">
-          <label class="form-label text-muted small">Agent</label>
-          <select id="agentSelect" class="form-control form-control-sm"><option value="">None</option></select>
-        </div>
-        <div class="col-6">
-          <label class="form-label text-muted small">Skill</label>
-          <select id="skillSelect" class="form-control form-control-sm"><option value="">None</option></select>
-        </div>
-      </div>
-      <div class="mb-3">
-        <label class="form-label text-muted small">Personality</label>
-        <select id="personalitySelect" class="form-control form-control-sm"><option value="">None</option></select>
-      </div>
-      <div class="mb-3">
-        <label class="form-label text-muted small">Temperature</label>
-        <div class="d-flex align-items-center">
-          <input id="tempRange" type="range" min="0" max="1" step="0.05" value="0.3" class="custom-range mr-2" />
-          <span id="tempVal" class="text-light small" style="min-width:40px;">0.30</span>
-        </div>
-      </div>
-      <div class="mb-3">
-        <label class="form-label text-muted small">System Instructions</label>
-        <textarea id="systemPrompt" class="form-control form-control-sm" rows="3" placeholder="Optional instructions for this run…"></textarea>
-      </div>
-      <div class="form-check mb-2">
-        <input class="form-check-input" type="checkbox" id="streamToggle" checked />
-        <label class="form-check-label text-muted small" for="streamToggle">Streaming (Server-Sent Events)</label>
-      </div>
-      <button id="newSessionBtn" class="btn btn-success btn-sm w-100 mb-3"><i class="fas fa-plus mr-2"></i>New Session</button>
-      <div class="border-top pt-2">
-        <h6 class="control-sidebar-heading text-muted small">Sessions</h6>
-        <div id="sessionCount" class="text-light mb-2">0</div>
-        <div id="sessionList" class="session-list"><div class="empty-state text-muted small p-2">No live sessions yet.</div></div>
-      </div>
-    </div>
-  </aside>
-  <!-- /.control-sidebar -->
+  <!-- /.app-sidebar -->
 
   <!-- Content Wrapper -->
-  <div class="content-wrapper" style="background: #0a1712;">
-    <div class="content-header">
+  <main class="app-main" id="workspace">
+    <div class="app-content-header">
       <div class="container-fluid">
         <div class="row mb-2">
           <div class="col-sm-6">
             <h1 class="m-0 text-light">Workspace</h1>
           </div>
           <div class="col-sm-6">
-            <ol class="breadcrumb float-sm-right">
+            <ol class="breadcrumb float-end">
               <li class="breadcrumb-item"><a href="./" class="text-muted">Home</a></li>
               <li class="breadcrumb-item active" aria-current="page">Workspace</li>
             </ol>
@@ -145,24 +115,24 @@
     </div>
 
     <!-- Main content -->
-    <section class="content">
+    <section class="app-content">
       <div class="container-fluid">
 
         <!-- Connection status small box -->
         <div class="row">
           <div class="col-12">
-            <div class="card bg-light text-dark border-secondary">
+            <div class="card connection-card">
               <div class="card-body d-flex justify-content-between align-items-center">
                 <div>
                   <h5 class="card-title mb-0">Backend Connection</h5>
                   <p class="card-text mb-0 text-muted small" id="connectionLabel">API offline</p>
                 </div>
                 <div class="d-flex align-items-center gap-2" id="connectionPill">
-                  <i class="fas fa-circle text-muted" style="font-size:8px;"></i>
+                  <i class="bi bi-circle-fill text-muted" style="font-size:8px;"></i>
                 </div>
                 <div class="d-flex gap-2">
                   <button id="openConnectionBtn" class="btn btn-sm btn-outline-secondary">Connect API</button>
-                  <button id="heroConnectBtn" class="btn btn-sm btn-success">Connect <i class="fas fa-plug ml-1"></i></button>
+                  <button id="heroConnectBtn" class="btn btn-sm btn-success">Connect <i class="bi bi-plug ms-1"></i></button>
                 </div>
               </div>
             </div>
@@ -170,99 +140,137 @@
         </div>
 
         <!-- Metrics row -->
-        <div class="row mb-4">
-          <div class="col-lg-3 col-md-6">
-            <div class="small-box bg-dark border-secondary text-light">
+        <div class="row g-3 mb-4">
+          <div class="col-lg-3 col-6">
+            <div class="small-box metric-box">
               <div class="inner">
                 <h3 id="modelMetric">—</h3>
                 <p>Models</p>
               </div>
-              <div class="icon">
-                <i class="fas fa-microchip"></i>
-              </div>
-              <a href="#" class="small-box-footer">More info <i class="fas fa-arrow-circle-right"></i></a>
+              <i class="bi bi-cpu small-box-icon" aria-hidden="true"></i>
+              <a href="#capabilities" class="small-box-footer link-underline-opacity-0">More info <span class="visually-hidden">about models</span> <i class="bi bi-arrow-right-circle" aria-hidden="true"></i></a>
             </div>
           </div>
-          <div class="col-lg-3 col-md-6">
-            <div class="small-box bg-dark border-secondary text-light">
+          <div class="col-lg-3 col-6">
+            <div class="small-box metric-box">
               <div class="inner">
                 <h3 id="agentMetric">—</h3>
                 <p>Agent Roles</p>
               </div>
-              <div class="icon">
-                <i class="fas fa-robot"></i>
-              </div>
-              <a href="#" class="small-box-footer">More info <i class="fas fa-arrow-circle-right"></i></a>
+              <i class="bi bi-robot small-box-icon" aria-hidden="true"></i>
+              <a href="#capabilities" class="small-box-footer link-underline-opacity-0">More info <span class="visually-hidden">about agent roles</span> <i class="bi bi-arrow-right-circle" aria-hidden="true"></i></a>
             </div>
           </div>
-          <div class="col-lg-3 col-md-6">
-            <div class="small-box bg-dark border-secondary text-light">
+          <div class="col-lg-3 col-6">
+            <div class="small-box metric-box">
               <div class="inner">
                 <h3 id="skillMetric">—</h3>
                 <p>Skills</p>
               </div>
-              <div class="icon">
-                <i class="fas fa-plug"></i>
-              </div>
-              <a href="#" class="small-box-footer">More info <i class="fas fa-arrow-circle-right"></i></a>
+              <i class="bi bi-plug small-box-icon" aria-hidden="true"></i>
+              <a href="#capabilities" class="small-box-footer link-underline-opacity-0">More info <span class="visually-hidden">about skills</span> <i class="bi bi-arrow-right-circle" aria-hidden="true"></i></a>
             </div>
           </div>
-          <div class="col-lg-3 col-md-6">
-            <div class="small-box bg-dark border-secondary text-light">
+          <div class="col-lg-3 col-6">
+            <div class="small-box metric-box">
               <div class="inner">
                 <h3 id="versionMetric">v—</h3>
                 <p>Runtime</p>
               </div>
-              <div class="icon">
-                <i class="fas fa-info-circle"></i>
-              </div>
-              <a href="#" class="small-box-footer">More info <i class="fas fa-arrow-circle-right"></i></a>
+              <i class="bi bi-info-circle small-box-icon" aria-hidden="true"></i>
+              <a href="#operations" class="small-box-footer link-underline-opacity-0">More info <span class="visually-hidden">about runtime</span> <i class="bi bi-arrow-right-circle" aria-hidden="true"></i></a>
             </div>
           </div>
         </div>
         <!-- /.row -->
 
+        <section class="card console-card mb-4" id="operations">
+          <div class="card-header d-flex justify-content-between align-items-center">
+            <h3 class="card-title text-light mb-0">Operations Reports</h3>
+            <button id="refreshAdminBtn" class="btn btn-outline-secondary btn-sm" type="button">Refresh reports</button>
+          </div>
+          <div class="card-body">
+            <div id="adminReport" class="admin-report" aria-live="polite">
+              <p class="text-muted small">Connect to the API to load protected operations reports.</p>
+            </div>
+            <div class="mt-3">
+              <h4 class="text-light">Local task queue</h4>
+              <div id="taskQueue" class="task-queue" aria-live="polite"><p class="text-muted small">Connect to load queued tasks.</p></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card console-card mb-4" id="modelDownload">
+          <div class="card-header"><h3 class="card-title text-light mb-0">Download Model Artifact</h3></div>
+          <div class="card-body">
+            <p class="text-muted small">Downloads a model file into the configured models directory. Use a trusted public URL; this does not configure or enable inference.</p>
+            <div class="row">
+              <div class="col-md-8 mb-2"><label class="form-label" for="downloadUrl">Public model URL</label><input id="downloadUrl" class="form-control form-control-sm" type="url" aria-describedby="downloadUrlHelp" placeholder="https://models.example.org/model.gguf" required /><div class="form-text" id="downloadUrlHelp">The download is saved to the configured model directory.</div></div>
+              <div class="col-md-4 mb-2"><label class="form-label" for="downloadFilename">Filename (optional)</label><input id="downloadFilename" class="form-control form-control-sm" type="text" placeholder="model.gguf" /></div>
+            </div>
+            <button id="downloadModelBtn" class="btn btn-outline-secondary btn-sm" type="button">Download artifact</button>
+            <span id="downloadStatus" class="text-muted small ms-2" role="status"></span>
+          </div>
+        </section>
+
         <!-- Console + Control panels -->
         <div class="row">
           <!-- Control Panel (left) -->
           <div class="col-lg-4 col-xl-3">
-            <div class="card card-primary card-outline">
-              <div class="card-header border-0 p-0">
+            <div class="card config-card">
+              <div class="card-header border-0">
                 <h3 class="card-title text-light">Run Configuration</h3>
               </div>
-              <div class="card-body">
+              <div class="card-body" id="capabilities">
+                <div class="mb-3">
+                  <label class="form-label text-muted small" for="modelSelect">Local Model</label>
+                  <select id="modelSelect" class="form-select form-select-sm"><option value="">Connect API to load models</option></select>
+                </div>
+                <div class="mb-3">
+                  <div class="d-flex justify-content-between align-items-center">
+                    <span class="form-label text-muted small mb-1" id="sectorListLabel">Model Servers</span>
+                    <button id="refreshSectorsBtn" class="btn btn-outline-secondary btn-sm" type="button" aria-label="Refresh model server status">Refresh</button>
+                  </div>
+                  <div id="sectorList" class="sector-list" aria-live="polite" aria-labelledby="sectorListLabel"><div class="empty-state">Connect API to load model servers.</div></div>
+                </div>
                 <div class="row mb-3">
                   <div class="col-6">
-                    <label class="form-label text-muted small">Agent</label>
-                    <select id="agentSelect" class="form-control form-control-sm"><option value="">None</option></select>
+                    <label class="form-label text-muted small" for="agentSelect">Agent</label>
+                    <select id="agentSelect" class="form-select form-select-sm"><option value="">None</option></select>
                   </div>
                   <div class="col-6">
-                    <label class="form-label text-muted small">Skill</label>
-                    <select id="skillSelect" class="form-control form-control-sm"><option value="">None</option></select>
+                    <label class="form-label text-muted small" for="skillSelect">Skill</label>
+                    <select id="skillSelect" class="form-select form-select-sm"><option value="">None</option></select>
                   </div>
                 </div>
                 <div class="mb-3">
-                  <label class="form-label text-muted small">Personality</label>
-                  <select id="personalitySelect" class="form-control form-control-sm"><option value="">None</option></select>
+                  <label class="form-label text-muted small" for="personalitySelect">Personality</label>
+                  <select id="personalitySelect" class="form-select form-select-sm"><option value="">None</option></select>
                 </div>
                 <div class="mb-3">
-                  <label class="form-label text-muted small">Temperature</label>
+                  <label class="form-label text-muted small" for="tempRange">Temperature <output id="tempVal" class="temperature-value">0.30</output></label>
                   <div class="d-flex align-items-center">
-                    <input id="tempRange" type="range" min="0" max="1" step="0.05" value="0.3" class="custom-range mr-2" />
-                    <span id="tempVal" class="text-muted small" style="min-width:40px;">0.30</span>
+                    <input id="tempRange" type="range" min="0" max="1" step="0.05" value="0.3" class="form-range" />
                   </div>
                 </div>
                 <div class="mb-3">
-                  <label class="form-label text-muted small">System Instructions</label>
-                  <textarea id="systemPrompt" class="form-control form-control-sm" rows="3" placeholder="Optional instructions for this run…"></textarea>
+                  <label class="form-label text-muted small" for="maxTokensInput">Maximum response tokens</label>
+                  <input id="maxTokensInput" class="form-control form-control-sm" type="number" min="1" max="64000" step="1" value="8192" required />
+                  <div class="form-text">Allowed range: 1–64,000 tokens.</div>
+                </div>
+                <div class="mb-3">
+                  <label class="form-label text-muted small" for="systemPrompt">System Instructions</label>
+                  <textarea id="systemPrompt" class="form-control form-control-sm" rows="3" aria-describedby="systemPromptHelp" placeholder="Optional instructions for this run…"></textarea>
+                  <div class="form-text" id="systemPromptHelp">These instructions apply to this run only.</div>
                 </div>
                 <div class="form-check mb-2">
                   <input class="form-check-input" type="checkbox" id="streamToggle" checked />
                   <label class="form-check-label text-muted small" for="streamToggle">Streaming (SSE)</label>
                 </div>
-                <button id="newSessionBtn" class="btn btn-primary btn-sm w-100"><i class="fas fa-plus mr-2"></i>New Session</button>
+                <button id="saveConfigBtn" class="btn btn-outline-secondary btn-sm w-100 mb-2" type="button">Save run defaults</button>
+                <button id="newSessionBtn" class="btn btn-primary btn-sm w-100"><i class="bi bi-plus-lg me-2"></i>New Session</button>
               </div>
-              <div class="card-footer border-0 bg-transparent pt-3">
+              <div class="card-footer border-0 bg-transparent pt-3" id="sessions">
                 <h6 class="card-title text-muted small">Sessions</h6>
                 <div id="sessionCount" class="text-light mb-2">0</div>
                 <div id="sessionList" class="session-list"><div class="empty-state text-muted small p-2">No live sessions yet.</div></div>
@@ -272,13 +280,13 @@
 
           <!-- Console Panel (right) -->
           <div class="col-lg-8 col-xl-9">
-            <div class="card card-outline card-dark">
-              <div class="card-header border-0 p-0">
+            <div class="card console-card">
+              <div class="card-header border-0">
                 <div class="d-flex justify-content-between align-items-center">
                   <h3 class="card-title mb-0 text-light">Workspace Console</h3>
                   <div>
-                    <span id="sessionIdTag" class="badge badge-light text-dark">session:new</span>
-                    <span id="healthText" class="badge badge-secondary ml-2">backend unavailable</span>
+                    <span id="sessionIdTag" class="badge text-bg-light text-dark">session:new</span>
+                    <span id="healthText" class="badge text-bg-secondary ms-2">backend unavailable</span>
                   </div>
                 </div>
               </div>
@@ -289,18 +297,20 @@
                     <h3 class="mt-3 mb-2 text-light">Engineering console ready.</h3>
                     <p class="text-muted small">Connect a backend, choose a model and send a task. The browser never needs repository credentials or provider secrets persisted in storage.</p>
                     <div class="starter-grid mt-4">
-                      <button class="starter btn btn-outline-secondary btn-sm" data-prompt="Review this repository for the highest-impact reliability improvement and propose one bounded vertical slice."><i class="fas fa-search mr-1"></i> Review</button>
-                      <button class="starter btn btn-outline-secondary btn-sm" data-prompt="Inspect the current architecture and identify the most important security hardening opportunity."><i class="fas fa-shield-alt mr-1"></i> Secure</button>
-                      <button class="starter btn btn-outline-secondary btn-sm" data-prompt="Plan and implement one production-ready feature improvement with tests and clear acceptance criteria."><i class="fas fa-hammer mr-1"></i> Build</button>
+                      <button class="starter btn btn-outline-secondary btn-sm" data-prompt="Review this repository for the highest-impact reliability improvement and propose one bounded vertical slice."><i class="bi bi-search me-1"></i> Review</button>
+                      <button class="starter btn btn-outline-secondary btn-sm" data-prompt="Inspect the current architecture and identify the most important security hardening opportunity."><i class="bi bi-shield-check me-1"></i> Secure</button>
+                      <button class="starter btn btn-outline-secondary btn-sm" data-prompt="Plan and implement one production-ready feature improvement with tests and clear acceptance criteria."><i class="bi bi-hammer me-1"></i> Build</button>
                     </div>
                   </div>
                 </div>
                 <div class="composer border-top" style="flex-shrink:0; padding:1rem;">
                   <form id="chatForm">
-                    <textarea id="promptInput" class="form-control form-control-sm" rows="2" placeholder="Describe the engineering task…"></textarea>
+                    <label class="form-label visually-hidden" for="promptInput">Engineering task</label>
+                    <textarea id="promptInput" class="form-control" rows="2" aria-describedby="promptHelp" placeholder="Describe the engineering task…" required></textarea>
                     <div class="input-group mt-2">
-                      <div class="input-group-text text-muted small"><kbd>Shift</kbd> + <kbd>Enter</kbd> newline</div>
-                      <button class="btn btn-primary" id="sendBtn" type="submit">Run task <i class="fas fa-arrow-right ml-1"></i></button>
+                      <div class="input-group-text text-muted small" id="promptHelp"><kbd>Shift</kbd> + <kbd>Enter</kbd> newline</div>
+                      <button class="btn btn-primary" id="sendBtn" type="submit">Run task <i class="bi bi-arrow-right ms-1"></i></button>
+                      <button class="btn btn-outline-primary" id="queueTaskBtn" type="button">Queue task <i class="bi bi-list-ul ms-1"></i></button>
                     </div>
                   </form>
                 </div>
@@ -313,65 +323,71 @@
       </div><!-- /.container-fluid -->
     </section>
     <!-- /.content -->
-  </div>
-  <!-- /.content-wrapper -->
+  </main>
+  <!-- /.app-main -->
 
   <!-- Main Footer -->
-  <footer class="main-footer" style="background: #07110d; border-top: 1px solid rgba(255,255,255,.08);">
-    <div class="float-right d-none d-sm-inline">
+  <footer class="app-footer">
+    <div class="float-end d-none d-sm-inline">
       Pages frontend · FastAPI backend · <a href="https://github.com/cvsz/zcoder" class="text-muted">source</a>
     </div>
     <strong>ZCoder &middot; open-source AI engineering</strong>
   </footer>
 
-  <!-- Control Sidebar (dark mode toggle etc.) -->
-  <aside class="control-sidebar control-sidebar-dark" style="background: #0d1c16;">
-    <div class="p-3 mb-3">
-      <h5 class="control-sidebar-heading text-light">Appearance</h5>
+  <!-- Appearance and security settings -->
+  <aside class="offcanvas offcanvas-end settings-panel" tabindex="-1" id="settingsPanel" aria-labelledby="settingsPanelLabel">
+    <div class="offcanvas-header">
+      <h5 class="settings-heading mb-0" id="settingsPanelLabel">Settings</h5>
+      <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+    </div>
+    <div class="offcanvas-body">
+      <h6 class="settings-heading">Appearance</h6>
       <div class="form-check mb-2">
         <input class="form-check-input" type="checkbox" id="themeToggle" />
         <label class="form-check-label text-muted small" for="themeToggle">Dark mode</label>
       </div>
-    </div>
-    <div class="p-3 border-top">
-      <h5 class="control-sidebar-heading text-light">Security boundary</h5>
-      <p class="text-muted small">Inference is sent only to the configured loopback model server. The API base URL for the web backend may be stored locally.</p>
+      <div class="pt-3 mt-3 border-top">
+        <h5 class="settings-heading">Security boundary</h5>
+        <p class="text-muted small">Inference is sent only to the configured loopback model server. The API base URL for the web backend may be stored locally.</p>
+      </div>
     </div>
   </aside>
-  <!-- /.control-sidebar -->
+  <!-- /.settings-panel -->
 
 </div>
-<!-- ./wrapper -->
+<!-- ./app-wrapper -->
 
 <!-- Connection Dialog -->
-<div class="modal fade" id="connectionDialog" tabindex="-1" aria-labelledby="connectionDialogLabel" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered">
-    <div class="modal-content" style="background: #0d1c16; border-color: rgba(255,255,255,.12);">
-      <div class="modal-header border-0">
-        <h5 class="modal-title text-light" id="connectionDialogLabel">Connect ZCoder API</h5>
-        <button type="button" class="close text-muted" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">×</span></button>
+<dialog class="connection-dialog" id="connectionDialog" aria-labelledby="connectionDialogLabel">
+  <form id="connectionForm" method="dialog">
+    <div class="connection-dialog-content">
+      <div class="connection-dialog-header">
+        <h5 class="text-light" id="connectionDialogLabel">Connect ZCoder API</h5>
+        <button type="button" class="btn-close" id="closeConnectionBtn" aria-label="Close"></button>
       </div>
-      <div class="modal-body">
+      <div class="connection-dialog-body">
         <p class="text-muted small">GitHub Pages hosts the frontend only. Enter the HTTPS origin of your deployed ZCoder FastAPI service. Localhost HTTP is allowed for local development.</p>
-        <label class="form-label text-muted small">API base URL</label>
-        <input id="apiBaseInput" type="url" class="form-control form-control-sm" placeholder="https://api.example.com" />
-        <label class="form-label text-muted small mt-2">API key (Bearer token)</label>
-        <input id="apiKeyInput" type="password" class="form-control form-control-sm" placeholder="Optional if auth is disabled" />
-        <div class="security-note mt-2 p-2" style="background:#11231b;border:1px solid rgba(255,255,255,.08);border-radius:8px;">
-          <div class="d-flex">
-            <div class="font-weight-bold text-light small">Security boundary</div>
-            <div class="text-muted small">Inference is sent only to the configured loopback model server.</div>
-          </div>
+        <label class="form-label text-muted small" for="apiBaseInput">API base URL</label>
+        <input id="apiBaseInput" type="url" class="form-control" placeholder="https://api.example.com" />
+        <div class="form-text mb-2">Leave blank to connect to this page's origin.</div>
+        <label class="form-label text-muted small mt-2" for="apiKeyInput">API key (Bearer token)</label>
+        <input id="apiKeyInput" type="password" class="form-control" placeholder="Required for protected API operations" autocomplete="current-password" required />
+        <div class="security-note mt-3 p-3">
+          <div class="fw-bold text-light small">Security boundary</div>
+          <div class="text-muted small">The bearer key stays in page memory for this tab. Inference is sent only to the configured loopback model server.</div>
         </div>
       </div>
-      <div class="modal-footer border-0">
+      <div class="connection-dialog-footer">
         <button type="button" class="btn btn-outline-secondary btn-sm" id="clearApiBtn">Use same origin</button>
-        <button type="button" class="btn btn-success btn-sm" id="saveApiBtn">Save &amp; connect</button>
+        <button type="submit" class="btn btn-success btn-sm" id="saveApiBtn">Save &amp; connect</button>
       </div>
     </div>
-  </div>
-</div>
+  </form>
+</dialog>
 
+<script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.11.8/dist/umd/popper.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/admin-lte@4.10.4/dist/js/adminlte.min.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

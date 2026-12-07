@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -96,6 +97,8 @@ class SQLiteEngineeringStore(EngineeringStore):
         generation acts as a fencing token; stale claimers are rejected.
         """
         now = time.time()
+        if not math.isfinite(lease_seconds) or lease_seconds <= 0:
+            raise ValueError("lease_seconds must be finite and positive")
         with self._connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
@@ -144,7 +147,168 @@ class SQLiteEngineeringStore(EngineeringStore):
                     created_at=created_at,
                     updated_at=now,
                     metadata=json.loads(metadata_json) if metadata_json else {},
+                    claim_generation=new_generation,
                 )
+            except Exception:
+                conn.rollback()
+                raise
+
+    def finalize_claimed_task(
+        self,
+        task: EngineeringTask,
+        attempt: Attempt,
+        claimed_by: str,
+        checkpoint: Checkpoint | None = None,
+    ) -> bool:
+        """Atomically fence task completion and its attempt/checkpoint writes."""
+        now = time.time()
+        with self._connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                cur = conn.execute(
+                    """UPDATE tasks SET status = ?, metadata = ?, updated_at = ?,
+                       claimed_by = NULL, lease_expires_at = 0
+                       WHERE id = ? AND status = 'RUNNING' AND claimed_by = ?
+                         AND claim_generation = ? AND lease_expires_at > ?""",
+                    (
+                        task.status,
+                        json.dumps(task.metadata),
+                        now,
+                        task.id,
+                        claimed_by,
+                        task.claim_generation,
+                        now,
+                    ),
+                )
+                if cur.rowcount != 1:
+                    conn.commit()
+                    return False
+                conn.execute(
+                    """INSERT INTO attempts (id, task_id, generation, status, started_at, completed_at)
+                       VALUES (?, ?, ?, ?, ?, ?)""",
+                    (
+                        attempt.id,
+                        attempt.task_id,
+                        attempt.generation,
+                        attempt.status,
+                        attempt.started_at,
+                        attempt.completed_at,
+                    ),
+                )
+                if checkpoint is not None:
+                    conn.execute(
+                        """INSERT INTO checkpoints
+                           (id, task_id, attempt_id, sequence, phase, state_snapshot, timestamp)
+                           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                        (
+                            checkpoint.id,
+                            checkpoint.task_id,
+                            checkpoint.attempt_id,
+                            checkpoint.sequence,
+                            checkpoint.phase,
+                            json.dumps(checkpoint.state_snapshot),
+                            checkpoint.timestamp,
+                        ),
+                    )
+                conn.commit()
+                task.updated_at = now
+                return True
+            except Exception:
+                conn.rollback()
+                raise
+
+    def create_task_with_limit(self, task: EngineeringTask, max_tasks: int) -> bool:
+        """Insert a queued task only when retained task count is below the cap."""
+        if max_tasks < 1:
+            raise ValueError("max_tasks must be positive")
+        with self._connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                count = conn.execute("SELECT COUNT(*) FROM tasks").fetchone()[0]
+                if count >= max_tasks:
+                    conn.commit()
+                    return False
+                conn.execute(
+                    """INSERT INTO tasks (id, task_description, status, created_at, updated_at, metadata)
+                       VALUES (?, ?, ?, ?, ?, ?)""",
+                    (
+                        task.id,
+                        task.task_description,
+                        task.status,
+                        task.created_at,
+                        task.updated_at,
+                        json.dumps(task.metadata),
+                    ),
+                )
+                conn.commit()
+                return True
+            except Exception:
+                conn.rollback()
+                raise
+
+    def renew_task_lease(self, task_id: str, claimed_by: str, lease_seconds: float) -> bool:
+        if not math.isfinite(lease_seconds) or lease_seconds <= 0:
+            raise ValueError("lease_seconds must be finite and positive")
+        now = time.time()
+        with self._connection() as conn:
+            cur = conn.execute(
+                """UPDATE tasks SET lease_expires_at = ?, updated_at = ?
+                   WHERE id = ? AND status = 'RUNNING' AND claimed_by = ? AND lease_expires_at > ?""",
+                (now + lease_seconds, now, task_id, claimed_by, now),
+            )
+            return cur.rowcount == 1
+
+    def cancel_queued_task(self, task_id: str) -> bool:
+        now = time.time()
+        with self._connection() as conn:
+            cur = conn.execute(
+                """UPDATE tasks SET status = 'CANCELLED', updated_at = ?,
+                   claimed_by = NULL, lease_expires_at = 0 WHERE id = ? AND status = 'CREATED'""",
+                (now, task_id),
+            )
+            return cur.rowcount == 1
+
+    def retry_failed_task(self, task_id: str) -> bool:
+        now = time.time()
+        with self._connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = conn.execute(
+                    "SELECT metadata FROM tasks WHERE id = ? AND status = 'FAILED'", (task_id,)
+                ).fetchone()
+                if row is None:
+                    conn.commit()
+                    return False
+                metadata = json.loads(row[0] or "{}")
+                for key in ("result", "error", "result_truncated"):
+                    metadata.pop(key, None)
+                conn.execute(
+                    """UPDATE tasks SET status = 'CREATED', updated_at = ?, metadata = ?,
+                       claimed_by = NULL, lease_expires_at = 0 WHERE id = ? AND status = 'FAILED'""",
+                    (now, json.dumps(metadata), task_id),
+                )
+                conn.commit()
+                return True
+            except Exception:
+                conn.rollback()
+                raise
+
+    def delete_terminal_task(self, task_id: str) -> bool:
+        with self._connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = conn.execute(
+                    "SELECT 1 FROM tasks WHERE id = ? AND status IN ('SUCCEEDED', 'FAILED', 'CANCELLED')",
+                    (task_id,),
+                ).fetchone()
+                if row is None:
+                    conn.commit()
+                    return False
+                conn.execute("DELETE FROM checkpoints WHERE task_id = ?", (task_id,))
+                conn.execute("DELETE FROM attempts WHERE task_id = ?", (task_id,))
+                conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+                conn.commit()
+                return True
             except Exception:
                 conn.rollback()
                 raise

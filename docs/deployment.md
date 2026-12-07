@@ -57,15 +57,15 @@ scripts/model-server start all
 
 ## 3. การเริ่มระบบ (Start)
 
-### 3.1 ใช้ Makefile (แนะนำ)
+### 3.1 Windows 11 เชื่อมต่อ Ubuntu บน WSL2
 
 ```bash
 make start HOST=0.0.0.0 PORT=8420
 ```
 
-Backend จะฟังที่ `0.0.0.0:8420` สามารถเรียกผ่าน `http://192.168.1.85:8420` หรือ `http://zcoder.zeaz.dev:8420` ได้
+บน Windows ให้เปิด `http://localhost:8420` ผ่าน WSL localhost forwarding หากเชื่อมต่อด้วย WSL guest IP ให้เพิ่ม IP นั้นเป็น exact hostname ใน `ZCODER_WEB_ALLOWED_HOSTS` ด้วย การ bind `0.0.0.0` ใช้เพื่อให้ Windows เข้าถึง WSL guest; อย่าใช้เป็นการเปิด backend สู่ public network หรือ public tunnel ตั้ง `ZCODER_WEB_API_KEY` จาก protected secret source ก่อนเริ่ม service
 
-### 3.2 ใช้ uvicorn โดยตรง
+### 3.2 ใช้ uvicorn โดยตรงบน WSL2
 
 ```bash
 ZCODER_WEB_API_KEY=<your-secret-key> \
@@ -75,9 +75,9 @@ uvicorn webapp.backend.server:app --host 0.0.0.0 --port 8420
 ### 3.3 ตรวจสอบว่าระบบพร้อมใช้งาน
 
 ```bash
-curl -fsS http://192.168.1.85:8420/api/health
+curl -fsS http://127.0.0.1:8420/api/health
 curl -fsS -H "Authorization: Bearer $ZCODER_WEB_API_KEY" \
-  http://192.168.1.85:8420/api/models
+  http://127.0.0.1:8420/api/models
 ```
 
 ---

@@ -47,8 +47,18 @@ def _isolate_state(monkeypatch):
 
 
 @pytest.fixture
-def client():
-    return TestClient(server.app, base_url="http://localhost")
+def client(tmp_path, monkeypatch):
+    from webapp.backend.task_queue import WebTaskQueue
+
+    queue = WebTaskQueue(tmp_path / "web-tasks.db")
+    monkeypatch.setattr(queue, "start", lambda _handler: None)
+    monkeypatch.setattr(server, "_task_queue", queue)
+    monkeypatch.setenv("ZCODER_WEB_API_KEY", "test-web-api-key")
+    return TestClient(
+        server.app,
+        base_url="http://localhost",
+        headers={"Authorization": "Bearer test-web-api-key"},
+    )
 
 
 def test_version_endpoint(client):
@@ -191,9 +201,7 @@ def test_chat_stream_uses_loopback_local_model_without_credentials(client, monke
     url, method, request_payload = calls[0]
     assert url in {
         "http://127.0.0.1:11434/v1/chat/completions",
-        "http://0.0.0.0:11434/v1/chat/completions",
         "http://127.0.0.1:8080/v1/chat/completions",
-        "http://0.0.0.0:8080/v1/chat/completions",
     }
     assert method == "POST"
     assert request_payload["stream"] is True

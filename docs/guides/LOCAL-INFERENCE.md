@@ -58,13 +58,17 @@ make run ARGS='-p "Review the supplied source code"'
 ```
 
 Local `make run`, `make start`, `make api`, and `make start-api` load settings
-from `.env` without evaluating it as shell code. Bind web and API servers to
-`127.0.0.1` for local-only access, for example:
+from `.env` without evaluating it as shell code. The Web Console binds to
+`0.0.0.0` by default for Windows 11 access to Ubuntu under WSL2. The API server
+can use `127.0.0.1` for local-only access, for example:
 
 ```bash
 make HOST=127.0.0.1 PORT=8420 start
 make API_HOST=127.0.0.1 API_PORT=8088 start-api
 ```
+
+Keep `ZCODER_WEB_API_KEY` set; when opening by WSL guest IP, allow that exact
+IP through `ZCODER_WEB_ALLOWED_HOSTS`.
 
 The model identifier is a local request label. The weights come from the GGUF
 loaded by the server. `ZCODER_BASE_URL` may omit `/v1`; the CLI adds it for

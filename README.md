@@ -121,7 +121,7 @@ python scripts/local_postgres.py run -- <command>
 |---|---|---|
 | **CLI** | Click/Typer patterns | `zcoder` และ `python main.py` entry points |
 | **TUI** | Textual 0.80+ | Terminal UI แบบ interactive |
-| **Web Console** | FastAPI + Uvicorn + AdminLTE 3 | Browser-based management console (AdminLTE 3 dashboard: Bootstrap 4 + jQuery + FontAwesome via CDN) |
+| **Web Console** | FastAPI + Uvicorn + vanilla JavaScript | Browser console for local models, chat, sessions, model-server controls, configuration, downloads, and runtime reports |
 | **API Server** | FastAPI + OpenAPI | RESTful API พร้อม `/metrics`, `/health/live`, `/health/ready` |
 
 ### 🤖 AI & Agent Runtime
@@ -278,7 +278,7 @@ zcoder --tui
 make build
 make start
 
-The console frontend is built with **AdminLTE 3** (Bootstrap 4 + jQuery + FontAwesome via CDN): sidebar navigation, main-header navbar, control sidebar, metrics small boxes, run configuration card, and workspace console with SSE streaming chat. Connect the backend via the API base URL dialog to activate live models, sessions and streaming.
+The console uses AdminLTE 4.10.4 with Bootstrap 5.3, native form validation and dialogs, and vanilla JavaScript: sidebar navigation, run configuration, local model-server controls, persistent sessions, SSE streaming chat, queued local tasks, explicit model downloads, and operations reports. Connect the backend via the API base URL dialog to load the live features. Browser API keys stay in memory for the current tab. The Web Console binds to `0.0.0.0` by default for Windows 11 access to Ubuntu under WSL2; open `http://localhost:8420` from Windows.
 ```
 
 ---
@@ -410,7 +410,7 @@ zcoder --dr-rehearsal                 # DR rehearsal
 | `ZCODER_NVIDIA_MODELS` | Ordered, comma-separated NVIDIA route fallback model IDs | Optional |
 | `NVIDIA_BASE_URL` | NVIDIA OpenAI-compatible API base URL | Optional |
 | `ZCODER_BASE_URL` | Default API gateway URL | Optional |
-| `ZCODER_WEB_API_KEY` | Bearer token for web API state-changing/admin endpoints | Optional (local/dev: unset) |
+| `ZCODER_WEB_API_KEY` | Bearer token required for protected Web Console API operations | Required for protected Web Console operations |
 
 NVIDIA routed requests use `NVIDIA_API_KEY` or the existing numbered key variables, and try `ZCODER_NVIDIA_MODELS` in order after a retryable failure or model rejection. The model IDs accept free-form values; OpenCode's `nvidia/nvidia/...` prefix is normalized for NVIDIA's API. The route-specific provider setting does not change other local CLI flows. Example:
 
