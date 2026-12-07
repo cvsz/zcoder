@@ -32,7 +32,7 @@ From the project root:
 ```bash
 make build      # create .web-venv/ and install the web extras
 # Set ZCODER_WEB_API_KEY from a protected secret source before starting
-make start      # launch in the background, http://localhost:8420
+make start      # launch in the background, http://127.0.0.1:8420 from Windows
 make status     # check whether it's up
 make logs       # tail logs/web.log
 make stop
@@ -42,7 +42,7 @@ make upgrade    # update + restart a running server + health-check
 ```
 
 The default bind address is `0.0.0.0` so Windows 11 can reach the Web Console
-running in Ubuntu on WSL2. Open `http://localhost:8420` from Windows. Protected
+running in Ubuntu on WSL2. Open `http://127.0.0.1:8420` from Windows. Protected
 and state-changing operations still require `ZCODER_WEB_API_KEY`; keep that key
 configured. The app trusts only `localhost` and `127.0.0.1` by default. If you
 connect by WSL guest IP, allow that exact Host name as described below.
@@ -120,10 +120,11 @@ hosted inference or fallback.
 Ubuntu users can run `make build PYTHON=/usr/bin/python3` to use the system
 Python instead of a separate activated virtual environment. For Windows 11
 access to Ubuntu 26.04 under WSL2, start the console with
-`make start HOST=0.0.0.0 PORT=8420`, then open `http://localhost:8420` in the
-Windows browser. If using the WSL guest IP directly, add that exact IP to
-`ZCODER_WEB_ALLOWED_HOSTS`; the default trusted hosts remain `localhost` and
-`127.0.0.1`. Verify HTTP connectivity from Ubuntu:
+`make start HOST=0.0.0.0 PORT=8420`, then open `http://127.0.0.1:8420` in the
+Windows browser. Prefer the explicit IPv4 address when `localhost` resolves to
+an unreachable IPv6 loopback path. If using the WSL guest IP directly, add that
+exact IP to `ZCODER_WEB_ALLOWED_HOSTS`; the default trusted hosts remain
+`localhost` and `127.0.0.1`. Verify HTTP connectivity from Ubuntu:
 
 ```bash
 curl -fsS http://127.0.0.1:8420/api/version

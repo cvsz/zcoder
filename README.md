@@ -278,7 +278,7 @@ zcoder --tui
 make build
 make start
 
-The console uses AdminLTE 4.10.4 with Bootstrap 5.3, native form validation and dialogs, and vanilla JavaScript: sidebar navigation, run configuration, local model-server controls, persistent sessions, SSE streaming chat, queued local tasks, explicit model downloads, and operations reports. Connect the backend via the API base URL dialog to load the live features. Browser API keys stay in memory for the current tab. The Web Console binds to `0.0.0.0` by default for Windows 11 access to Ubuntu under WSL2; open `http://localhost:8420` from Windows.
+The console uses AdminLTE 4.10.4 with Bootstrap 5.3, native form validation and dialogs, and vanilla JavaScript: sidebar navigation, run configuration, local model-server controls, persistent sessions, SSE streaming chat, queued local tasks, explicit model downloads, and operations reports. Connect the backend via the API base URL dialog to load the live features. Browser API keys stay in memory for the current tab. The Web Console binds to `0.0.0.0` by default for Windows 11 access to Ubuntu under WSL2; open `http://127.0.0.1:8420` from Windows. The explicit IPv4 address avoids an unreachable IPv6 `localhost` path in some WSL networking configurations.
 ```
 
 ---

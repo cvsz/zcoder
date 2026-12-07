@@ -349,7 +349,7 @@ help-web:
 	@echo ""
 	@echo "Examples:"
 	@echo "  make build              # Setup web environment (run once)"
-	@echo "  make start              # Start web console at http://localhost:8420"
+	@echo "  make start              # Start web console; open http://127.0.0.1:8420 from Windows"
 	@echo "  make start PORT=9000    # Override the default port"
 	@echo "  make status             # Check if running"
 	@echo "  make logs               # Follow web console logs"
@@ -718,7 +718,7 @@ start:
 	@sleep 1
 	@PID=$$(cat $(PID_FILE)); /bin/kill -0 -- -$$PID 2>/dev/null || { echo "web startup failed; see $(LOG_FILE)"; rm -f $(PID_FILE); exit 1; }
 	@curl --silent --show-error --fail --max-time 5 http://$(HOST):$(PORT)/ >/dev/null || { echo "web server did not become ready; see $(LOG_FILE)"; /bin/kill -- -$$(cat $(PID_FILE)) 2>/dev/null || true; rm -f $(PID_FILE); exit 1; }
-	@echo "started: http://$(HOST):$(PORT)"
+	@echo "started: bind $(HOST):$(PORT); open http://127.0.0.1:$(PORT) from Windows"
 
 stop:
 	@if [ ! -f $(PID_FILE) ]; then echo "not running"; exit 0; fi

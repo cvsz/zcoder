@@ -63,7 +63,7 @@ scripts/model-server start all
 make start HOST=0.0.0.0 PORT=8420
 ```
 
-บน Windows ให้เปิด `http://localhost:8420` ผ่าน WSL localhost forwarding หากเชื่อมต่อด้วย WSL guest IP ให้เพิ่ม IP นั้นเป็น exact hostname ใน `ZCODER_WEB_ALLOWED_HOSTS` ด้วย การ bind `0.0.0.0` ใช้เพื่อให้ Windows เข้าถึง WSL guest; อย่าใช้เป็นการเปิด backend สู่ public network หรือ public tunnel ตั้ง `ZCODER_WEB_API_KEY` จาก protected secret source ก่อนเริ่ม service
+บน Windows ให้เปิด `http://127.0.0.1:8420` ผ่าน WSL networking หากเชื่อมต่อด้วย WSL guest IP ให้เพิ่ม IP นั้นเป็น exact hostname ใน `ZCODER_WEB_ALLOWED_HOSTS` ด้วย การ bind `0.0.0.0` ใช้เพื่อให้ Windows เข้าถึง WSL guest; อย่าใช้เป็นการเปิด backend สู่ public network หรือ public tunnel ตั้ง `ZCODER_WEB_API_KEY` จาก protected secret source ก่อนเริ่ม service
 
 ### 3.2 ใช้ uvicorn โดยตรงบน WSL2
 
