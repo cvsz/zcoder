@@ -731,7 +731,7 @@ def control_model_sector(sector_name: str, action: SectorAction, request: Reques
             restart_sector(sector, start_timeout, stop_timeout)
             return {"ok": True, "action": "restart", "sector": sector_name}
     except ModelServerError as exc:
-        logger.error("model_sector_operation_failed", extra={"sector": sector_name, "action": act})
+        logger.error("model_sector_operation_failed")
         raise HTTPException(502, "Model server operation failed") from exc
     if act == "status":
         return {"ok": True, "action": "status", "sector": sector_name, "status": status_sector(sector)}
@@ -845,12 +845,13 @@ def download_model(req: ModelDownloadRequest, request: Request):
                 raise HTTPException(409, f"Model file '{filename}' already exists") from exc
             created_target = True
             os.unlink(partial_path)
-            partial_path = None
     except Exception as exc:
         cleanup_failed = False
         if partial_path:
             try:
                 os.unlink(partial_path)
+            except FileNotFoundError:
+                pass
             except OSError:
                 cleanup_failed = True
         if created_target:
@@ -975,7 +976,7 @@ def chat(
     )
     reply = coder.generate(req.prompt, system=system, history=history)
     if reply.startswith(("[ERROR]", "[API ERROR ")):
-        logger.error("local_chat_failed", extra={"model": req.model})
+        logger.error("local_chat_failed")
         raise HTTPException(502, "Local model request failed")
 
     history = history + [
@@ -1057,7 +1058,7 @@ def chat_stream(
             yield f"data: {json.dumps({'type': 'error', 'message': public_message})}\n\n"
             return
         except Exception:
-            logger.exception("stream_chat_failed", extra={"model": req.model})
+            logger.exception("stream_chat_failed")
             yield f"data: {json.dumps({'type': 'error', 'message': 'Upstream provider request failed'})}\n\n"
             return
 

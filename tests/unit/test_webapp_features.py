@@ -126,6 +126,23 @@ def test_model_sector_operation_error_returns_safe_gateway_error(client, monkeyp
     assert "private path" not in response.text
 
 
+def test_model_sector_failure_does_not_log_untrusted_sector_name(client, monkeypatch, caplog):
+    class Sector:
+        pass
+
+    monkeypatch.setattr(server, "load_config", lambda _path: {})
+    monkeypatch.setattr(server, "build_sectors", lambda _config: [Sector()])
+    monkeypatch.setattr(server, "sector_by_name", lambda _sectors, _name: Sector())
+    monkeypatch.setattr(
+        server, "start_sector", lambda *_args: (_ for _ in ()).throw(server.ModelServerError("failed"))
+    )
+
+    response = client.post("/api/model-sectors/flash%0Aforged/control", json={"action": "start"})
+
+    assert response.status_code == 502
+    assert not any(getattr(record, "sector", None) == "flash\nforged" for record in caplog.records)
+
+
 def test_admin_metrics_reports_measured_task_and_worker_counts(client):
     metrics = client.get("/api/admin/metrics").json()
 
@@ -148,7 +165,8 @@ def test_local_task_api_supports_queue_cancel_and_terminal_delete(client):
     assert cancelled.status_code == 200
     assert cancelled.json()["status"] == "CANCELLED"
     assert client.post(f"/api/admin/tasks/{task_id}/cancel", json={}).status_code == 409
-    assert client.delete(f"/api/admin/tasks/{task_id}").json() == {"ok": True}
+    deleted = client.delete(f"/api/admin/tasks/{task_id}")
+    assert deleted.json() == {"ok": True}
     assert client.get(f"/api/admin/tasks/{task_id}").status_code == 404
 
 
