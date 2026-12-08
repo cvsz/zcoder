@@ -1,6 +1,12 @@
+import sqlite3
+import tempfile
 import unittest
+from pathlib import Path
+from threading import Event, Thread
+from time import sleep
 
 from zcoder.domain.models.engineering import EngineeringTask, TaskStatus
+from zcoder.infrastructure.stores.sqlite_engineering import SQLiteEngineeringStore
 from zcoder.services.engineering_worker import EngineeringWorker
 
 
@@ -137,6 +143,85 @@ class TestEngineeringWorker(unittest.TestCase):
         self.store.seed("fresh", status=TaskStatus.RUNNING, lease_expires_at=self.store.now + 999)
         processed = self.worker.run()
         self.assertEqual(processed, 0)
+
+
+class TestSQLiteEngineeringWorkerLease(unittest.TestCase):
+    def test_heartbeat_prevents_second_worker_from_reclaiming_slow_task(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            store = SQLiteEngineeringStore(Path(tmp_dir) / "engineering.db")
+            store.save_task(EngineeringTask(id="slow", task_description="slow task"))
+            handler_started = Event()
+            finish_handler = Event()
+
+            def slow_handler(_task):
+                handler_started.set()
+                finish_handler.wait(2)
+                return {"ok": True}
+
+            first_worker = EngineeringWorker(
+                store,
+                "worker-a",
+                handler=slow_handler,
+                lease_seconds=0.09,
+            )
+            first = Thread(target=first_worker.run_once)
+            first.start()
+            self.assertTrue(handler_started.wait(1))
+            sleep(0.2)
+
+            second_worker = EngineeringWorker(
+                store,
+                "worker-b",
+                handler=lambda _task: self.fail("the second worker must not claim a renewed task"),
+                lease_seconds=0.09,
+            )
+            try:
+                self.assertFalse(second_worker.run_once())
+            finally:
+                finish_handler.set()
+                first.join(timeout=2)
+
+            self.assertFalse(first.is_alive())
+            self.assertEqual(store.get_task("slow").status, TaskStatus.SUCCEEDED)
+
+    def test_worker_does_not_persist_result_after_lease_ownership_is_lost(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            backing_store = SQLiteEngineeringStore(Path(tmp_dir) / "engineering.db")
+            backing_store.save_task(EngineeringTask(id="lost", task_description="lost claim"))
+
+            class LeaseLosingStore:
+                def __getattr__(self, name):
+                    return getattr(backing_store, name)
+
+                def renew_task_lease(self, _task_id, _worker_id, lease_seconds):
+                    return False
+
+            handler_started = Event()
+            finish_handler = Event()
+
+            def stale_handler(_task):
+                handler_started.set()
+                finish_handler.wait(2)
+                return {"secret": "result"}
+
+            worker = EngineeringWorker(
+                LeaseLosingStore(),
+                "worker-lost",
+                handler=stale_handler,
+                lease_seconds=0.09,
+            )
+            thread = Thread(target=worker.run_once)
+            thread.start()
+            self.assertTrue(handler_started.wait(1))
+            sleep(0.08)
+            finish_handler.set()
+            thread.join(timeout=2)
+
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(backing_store.get_task("lost").status, TaskStatus.RUNNING)
+            with sqlite3.connect(backing_store.db_path) as conn:
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM attempts").fetchone()[0], 0)
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM checkpoints").fetchone()[0], 0)
 
 
 if __name__ == "__main__":

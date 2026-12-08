@@ -128,7 +128,7 @@ Total issues (by confidence):
 - **E2E tests**: `tests/e2e/` — 9 ไฟล์ ทดสอบระดับ end-to-end (durability, enterprise, fleet, webapp server)
 - **In-package tests**: `src/zcoder/tests/` — ~40 ไฟล์ ทดสอบ agent loop, codeagent, sessions, plugins, ฯลฯ
 
-การทดสอบ integration และ e2e ต้องใช้ shared PostgreSQL container (`zpostgressql`) ผ่าน `scripts/local_postgres.py` ตามที่ระบุใน README.md
+การทดสอบ integration และ e2e ต้องใช้ shared PostgreSQL container (`zpostgresql`) ผ่าน `scripts/local_postgres.py` ตามที่ระบุใน README.md
 
 ---
 

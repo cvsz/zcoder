@@ -29,6 +29,7 @@ class EngineeringTask:
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
     metadata: dict[str, Any] = field(default_factory=dict)
+    claim_generation: int = 0
 
 
 @dataclass(slots=True)

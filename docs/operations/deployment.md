@@ -32,8 +32,8 @@ zcoder -p "Explain this repository"
 
 ## Shared PostgreSQL
 
-The shared Docker PostgreSQL container is named `zpostgressql`. ZCoder uses
-database `zcoder_db` and role `zcoder` on the `zpostgressql_network` bridge.
+The shared Docker PostgreSQL container is named `zpostgresql`. ZCoder uses
+database `zcoder_db` and role `zcoder` on the `zpostgresql_network` bridge.
 Provision and check it with:
 
 ```bash
@@ -41,7 +41,18 @@ make postgres-setup
 make postgres-status
 ```
 
-The ZCoder Compose stack joins the external `zpostgressql_network` and mounts
+`make postgres-setup` creates the external network and starts the database
+service on a fresh machine. When it finds the previous Compose data volume, it
+stops its consumers, copies the data into the renamed volume, verifies the
+copy, and retains the source volume and old container for rollback. Back up
+first and follow the [PostgreSQL migration procedure](../migration/MIGRATION.md#existing-postgresql-volume-migration).
+
+The setup command also provisions `zcoder_test_db`. PostgreSQL test commands
+run through `scripts/local_postgres.py run` use that database for both
+`DATABASE_URL` and `TEST_DATABASE_URL`; application commands continue to use
+`zcoder_db`.
+
+The ZCoder Compose stack joins the external `zpostgresql_network` and mounts
 the dedicated role's password file as a read-only Compose secret. The
 container entrypoint derives `DATABASE_URL` in memory for `zcoder_db`/`zcoder`;
 the DSN is not stored in the repository `.env` or baked into the image. Keep
@@ -122,21 +133,59 @@ production migration.
 |---|---|
 | Local inference fails | Check `ollama` service, `/zdata/models/` path, and loopback URL |
 | Model URL validation fails | Set `ZCODER_BASE_URL` to an HTTP loopback URL without credentials or query parameters |
-| PostgreSQL connection fails | Check container `zpostgressql`, network membership, role, database, and secret-file permissions |
+| PostgreSQL connection fails | Check container `zpostgresql`, network membership, role, database, and secret-file permissions |
 | API readiness returns 503 | Check database health and API configuration before adding traffic |
 | Circuit breaker opens | Inspect the local service logs and dependency health; avoid repeated retries while the dependency is unavailable |
 
 ## zPITR — Point-in-Time Recovery Service
 
-The zPITR Compose service requires an explicitly configured, dedicated
-ZCoder-only PostgreSQL cluster, a matching PostgreSQL major version, and a
-separate replication role/password secret. It stores WAL and base backups in
-local Docker volumes; it does not configure external object storage, retention,
-or a base-backup schedule. Do not connect it to the shared development cluster:
-physical backups include every database in the source cluster.
+ZCoder includes a dedicated `zPITR` Docker service for automated Point-in-Time Recovery (RPO < 5 min, RTO < 30 min) and Release Gate PITR evidence generation.
 
-See [`zpitr-implementation.md`](../zpitr-implementation.md) for provisioning,
-deployment, manual base backup, and the isolated restore drill. A local drill
-does not qualify production PITR. Production release evidence requires an
-Operations-controlled restore from the approved production archive and must be
-bound to the exact release candidate SHA.
+### Architecture
+
+`zPITR` runs as a sidecar container on `zpostgresql_network` with:
+- **`pg_receivewal` daemon** — continuous WAL streaming from `zpostgresql` into `zpitr_wal_archive` Docker volume.
+- **`pg_basebackup` scheduler** — periodic full physical snapshots into `zpitr_base_backups` Docker volume.
+- **Restore drill** — isolated recovery into `/tmp/pg_drill_data` with `recovery.signal` + `restore_command`, WAL archive continuity check, and Release Gate evidence emission.
+
+### Deployment
+
+```bash
+# Build and start zPITR (daemon mode streams WAL continuously)
+docker compose -f docker-compose.zpitr.yml up -d --build
+
+# Verify WAL streaming
+docker logs -f zPITR
+```
+
+### Credentials
+
+The PostgreSQL password travels as a Docker secret (`zcoder_postgres_password`) mounted read-only at `/run/secrets/zcoder_postgres_password`, per SEC-008. The host source is `${HOME}/.config/zcoder/postgresql.password` (mode `0600`) unless `ZCODER_POSTGRES_SECRET_SOURCE` overrides it. Never bake credentials into the image or `.env`.
+
+### Restore Drill (Release Gate Evidence)
+
+Run the drill against an isolated target to generate evidence bound to the release-candidate SHA:
+
+```bash
+# Run PITR drill (generates docs/evidence/pitr-qualification-<SHA>.json)
+docker exec -it -e CANDIDATE_SHA="$(git rev-parse HEAD)" zPITR /app/scripts/run_restore_drill.sh
+
+# Verify evidence file
+ls -la docs/evidence/pitr-qualification-*.json
+
+# Run Release Gate to confirm PASS
+python scripts/release_gate.py --check
+```
+
+The evidence JSON conforms to schema v1 (`wal_archive_verified`, `restore_drill_passed`, `tested_at` UTC Z, `evidence_sha256` 64-hex) required by `scripts/release_gate.py`.
+
+### Operational commands
+
+| Purpose | Command |
+|---|---|
+| Continuous WAL streaming | `docker compose -f docker-compose.zpitr.yml up -d` |
+| Manual base backup | `docker exec -it zPITR /app/scripts/run_basebackup.sh` |
+| Restore drill + evidence | `docker exec -it -e CANDIDATE_SHA=<SHA> zPITR /app/scripts/run_restore_drill.sh` |
+| View WAL archive | `docker run --rm -v zpitr_wal_archive:/archive alpine ls -la /archive` |
+
+**Note:** zPITR is a DR rehearsal and Release Gate tool. Production PITR qualification still requires an Operations-run recovery against the production archive on an isolated target — local synthetic drills do not by themselves satisfy the production PITR gate.

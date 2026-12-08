@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import secrets
@@ -12,12 +13,15 @@ import sys
 from pathlib import Path
 from urllib.parse import quote
 
-CONTAINER = os.environ.get("ZCODER_POSTGRES_CONTAINER", "zpostgressql")
-CONTAINER_FALLBACKS = () if os.environ.get("ZCODER_POSTGRES_CONTAINER") else ("zpostgressql",)
+CONTAINER = os.environ.get("ZCODER_POSTGRES_CONTAINER", "zpostgresql")
 ROLE = "zcoder"
 DATABASE = "zcoder_db"
+TEST_DATABASE = "zcoder_test_db"
 PREVIOUS_DATABASE = "zcoder_db"
-POSTGRES_NETWORK = "zpostgressql_network"
+POSTGRES_NETWORK = "zpostgresql_network"
+POSTGRES_VOLUME = "zpostgresql_data"
+LEGACY_POSTGRES_VOLUME = "zpostgressql_data"
+POSTGRES_IMAGE = "postgres:15-alpine"
 PASSWORD_FILE = Path.home() / ".config" / "zcoder" / "postgresql.password"
 
 # Static provisioning template. Values are rendered with str.format: ROLE and
@@ -33,6 +37,9 @@ WHERE EXISTS (SELECT 1 FROM pg_database WHERE datname = '{previous_database}')
 SELECT format('CREATE DATABASE %I OWNER %I', '{database}', '{role}')
 WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = '{database}')\\gexec
 ALTER DATABASE "{database}" OWNER TO {role};
+SELECT format('CREATE DATABASE %I OWNER %I', '{test_database}', '{role}')
+WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = '{test_database}')\\gexec
+ALTER DATABASE "{test_database}" OWNER TO {role};
 """
 
 
@@ -47,23 +54,17 @@ def _run(command: list[str], *, input_text: str | None = None) -> subprocess.Com
 
 
 def _container_name() -> str:
-    for name in (CONTAINER, *CONTAINER_FALLBACKS):
-        try:
-            result = _run(["docker", "inspect", "--format", "{{.State.Running}}", name])
-        except subprocess.CalledProcessError:
-            continue
-        if result.stdout.strip().lower() == "true":
-            return name
-    raise RuntimeError(
-        f"No running PostgreSQL Docker container found among {(CONTAINER, *CONTAINER_FALLBACKS)}"
-    )
+    try:
+        result = _run(["docker", "inspect", "--format", "{{.State.Running}}", CONTAINER])
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(f"PostgreSQL Docker container {CONTAINER!r} was not found") from exc
+    if result.stdout.strip().lower() != "true":
+        raise RuntimeError(f"PostgreSQL Docker container {CONTAINER!r} is not running")
+    return CONTAINER
 
 
 def _ensure_global_network(name: str) -> None:
-    try:
-        _run(["docker", "network", "inspect", POSTGRES_NETWORK])
-    except subprocess.CalledProcessError:
-        _run(["docker", "network", "create", "--driver", "bridge", POSTGRES_NETWORK])
+    _ensure_network()
     inspect = _run(
         [
             "docker",
@@ -74,7 +75,149 @@ def _ensure_global_network(name: str) -> None:
         ]
     )
     if inspect.stdout.strip() != "connected":
-        _run(["docker", "network", "connect", "--alias", "zpostgressql", POSTGRES_NETWORK, name])
+        _run(["docker", "network", "connect", "--alias", "zpostgresql", POSTGRES_NETWORK, name])
+
+
+def _ensure_network() -> None:
+    try:
+        _run(["docker", "network", "inspect", POSTGRES_NETWORK])
+    except subprocess.CalledProcessError as exc:
+        if "not found" not in str(exc.stderr).lower():
+            raise RuntimeError(f"Could not inspect Docker network {POSTGRES_NETWORK!r}") from exc
+        _run(["docker", "network", "create", "--driver", "bridge", POSTGRES_NETWORK])
+
+
+def _compose_volume_names() -> tuple[str, str, str]:
+    result = _run(["docker", "compose", "config", "--format", "json"])
+    try:
+        config = json.loads(result.stdout)
+        project = config["name"]
+        current_volume = config["volumes"][POSTGRES_VOLUME]["name"]
+    except (KeyError, TypeError, json.JSONDecodeError) as exc:
+        raise RuntimeError("Could not determine Compose project and PostgreSQL volume names") from exc
+    return f"{project}_{LEGACY_POSTGRES_VOLUME}", current_volume, project
+
+
+def _volume_exists(name: str) -> bool:
+    try:
+        _run(["docker", "volume", "inspect", name])
+    except subprocess.CalledProcessError as exc:
+        if "no such volume" in str(exc.stderr).lower():
+            return False
+        raise RuntimeError(f"Could not inspect Docker volume {name!r}") from exc
+    return True
+
+
+def _volume_has_pgdata(name: str) -> bool:
+    try:
+        _run(
+            [
+                "docker",
+                "run",
+                "--rm",
+                "--entrypoint",
+                "sh",
+                "--volume",
+                f"{name}:/data:ro",
+                POSTGRES_IMAGE,
+                "-ec",
+                "test -s /data/PG_VERSION && test -d /data/base",
+            ]
+        )
+    except subprocess.CalledProcessError as exc:
+        if exc.stderr:
+            raise RuntimeError(f"Could not validate Docker volume {name!r}") from exc
+        return False
+    return True
+
+
+def _volume_migration_source(name: str) -> str | None:
+    result = _run(["docker", "volume", "inspect", "--format", "{{json .Labels}}", name])
+    try:
+        labels = json.loads(result.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"Could not read migration metadata for Docker volume {name!r}") from exc
+    if not isinstance(labels, dict):
+        return None
+    source = labels.get("com.zcoder.postgresql-migration-source")
+    return source if isinstance(source, str) else None
+
+
+def _stop_volume_consumers(name: str) -> None:
+    result = _run(["docker", "ps", "--all", "--quiet", "--filter", f"volume={name}"])
+    for container_id in result.stdout.splitlines():
+        status = _run(["docker", "inspect", "--format", "{{.State.Running}}", container_id])
+        if status.stdout.strip().lower() == "true":
+            _run(["docker", "stop", "--time", "30", container_id])
+
+
+def _create_compose_volume(name: str, project: str, source: str) -> None:
+    _run(
+        [
+            "docker",
+            "volume",
+            "create",
+            "--label",
+            f"com.docker.compose.project={project}",
+            "--label",
+            f"com.docker.compose.volume={POSTGRES_VOLUME}",
+            "--label",
+            f"com.zcoder.postgresql-migration-source={source}",
+            name,
+        ]
+    )
+
+
+def _copy_volume(source: str, target: str) -> None:
+    _run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--user",
+            "0:0",
+            "--entrypoint",
+            "sh",
+            "--volume",
+            f"{source}:/source:ro",
+            "--volume",
+            f"{target}:/target",
+            POSTGRES_IMAGE,
+            "-ec",
+            'test -s /source/PG_VERSION && test -z "$(ls -A /target)" && cp -a /source/. /target/ && test -s /target/PG_VERSION && test -d /target/base',
+        ]
+    )
+
+
+def _migrate_legacy_volume() -> None:
+    source, target, project = _compose_volume_names()
+    if not _volume_exists(source):
+        return
+    if not _volume_has_pgdata(source):
+        raise RuntimeError(f"Legacy PostgreSQL volume {source!r} is not a valid PostgreSQL data directory")
+
+    if _volume_exists(target):
+        if not _volume_has_pgdata(target):
+            raise RuntimeError(
+                f"PostgreSQL destination volume {target!r} exists but is not a valid PostgreSQL data directory; "
+                "preserving both volumes for manual recovery"
+            )
+        if _volume_migration_source(target) != source:
+            raise RuntimeError(
+                "both legacy and destination volumes contain PostgreSQL data, but the destination is not "
+                "marked as copied from the legacy volume; preserving both for manual recovery"
+            )
+        _stop_volume_consumers(source)
+        return
+
+    _stop_volume_consumers(source)
+    _create_compose_volume(target, project, source)
+    _copy_volume(source, target)
+    if not _volume_has_pgdata(target):
+        raise RuntimeError(
+            f"Copied PostgreSQL destination volume {target!r} failed validation; "
+            f"legacy volume {source!r} has been retained for rollback"
+        )
 
 
 def _container_ip() -> str:
@@ -114,22 +257,27 @@ def _password(create: bool = False) -> str:
     return password
 
 
-def _dsn() -> str:
+def _dsn(database: str = DATABASE) -> str:
     password = quote(_password(), safe="")
-    return f"postgresql://{ROLE}:{password}@{_container_ip()}:5432/{DATABASE}"
+    return f"postgresql://{ROLE}:{password}@{_container_ip()}:5432/{database}"
 
 
 def setup() -> None:
     if shutil.which("docker") is None:
         raise RuntimeError("Docker CLI is required")
+    password = _password(create=True)
+    _ensure_network()
+    if CONTAINER == "zpostgresql":
+        _migrate_legacy_volume()
+        _run(["docker", "compose", "up", "-d", "--wait", "zpostgresql"])
     container = _container_name()
     _ensure_global_network(container)
-    password = _password(create=True)
     # The interpolated password has already been restricted to the exact
     # hexadecimal format generated by secrets.token_hex(32) in _password().
     sql = _SETUP_SQL_TEMPLATE.format(
         role=ROLE,
         database=DATABASE,
+        test_database=TEST_DATABASE,
         previous_database=PREVIOUS_DATABASE,
         password=password,
     )
@@ -158,13 +306,20 @@ def status() -> None:
     print(f"{database} ready for {role} ({version.split(',')[0]})")
 
 
+def _is_pytest_command(command: list[str]) -> bool:
+    return any(
+        argument == "pytest" or Path(argument).name.startswith("pytest") for argument in command
+    ) or any(command[index : index + 2] == ["-m", "pytest"] for index in range(len(command) - 1))
+
+
 def run_command(command: list[str]) -> int:
     if not command:
         raise RuntimeError("Provide a command after `run --`")
     environment = os.environ.copy()
-    dsn = _dsn()
-    environment["DATABASE_URL"] = dsn
-    environment["TEST_DATABASE_URL"] = dsn
+    app_dsn = _dsn()
+    test_dsn = _dsn(TEST_DATABASE)
+    environment["DATABASE_URL"] = test_dsn if _is_pytest_command(command) else app_dsn
+    environment["TEST_DATABASE_URL"] = test_dsn
     try:
         return subprocess.run(  # nosec B603  # fixed local docker/psql argv, no shell
             command, env=environment, check=False

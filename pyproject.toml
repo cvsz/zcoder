@@ -22,6 +22,7 @@ web = [
     "fastapi>=0.141.1",
     "uvicorn>=0.23.0",
     "starlette>=1.3.1",
+    "PyYAML>=6.0",
 ]
 tui = ["textual>=0.80.0"]
 excel = ["pandas>=2.0.0", "openpyxl>=3.1.0"]
@@ -31,6 +32,7 @@ all = [
     "fastapi>=0.141.1",
     "uvicorn>=0.23.0",
     "starlette>=1.3.1",
+    "PyYAML>=6.0",
 ]
 postgres = ["psycopg2-binary>=2.9.9"]
 dev = [

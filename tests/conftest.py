@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from dotenv import load_dotenv
 
-# Load .env file for test environment variables (e.g., DATABASE_URL)
+# Load .env file for test environment variables (e.g., TEST_DATABASE_URL)
 load_dotenv()
 
 ROOT = Path(__file__).resolve().parents[1]

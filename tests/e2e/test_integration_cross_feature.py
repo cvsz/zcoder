@@ -356,8 +356,6 @@ class TestEndToEndWorkflows:
 
             with tempfile.TemporaryDirectory() as tmpdir:
                 session_store = SessionStore(Path(tmpdir))
-                Hooks(None, Path.cwd())
-
                 agent = CodeAgent(
                     llm=MockLLM(
                         responses=[

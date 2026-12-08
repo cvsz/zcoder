@@ -12,6 +12,7 @@ import inspect
 import logging
 import time
 from collections.abc import Callable
+from threading import Event, Thread
 from typing import Any, Protocol, cast
 
 from zcoder.core.exceptions import ConfigError
@@ -30,6 +31,22 @@ class LeaseClaimingEngineeringStore(Protocol):
         claimed_by: str = "default-worker",
         lease_seconds: float = 60.0,
     ) -> EngineeringTask | None:
+        pass
+
+
+class LeaseRenewingEngineeringStore(Protocol):
+    def renew_task_lease(self, task_id: str, claimed_by: str, lease_seconds: float) -> bool:
+        pass
+
+
+class FencedFinalizingEngineeringStore(Protocol):
+    def finalize_claimed_task(
+        self,
+        task: EngineeringTask,
+        attempt: Attempt,
+        claimed_by: str,
+        checkpoint: Checkpoint | None = None,
+    ) -> bool:
         pass
 
 
@@ -54,6 +71,10 @@ class EngineeringWorker:
         # worker identity and lease arguments.
         params = inspect.signature(self.store.claim_task).parameters
         self._store_supports_lease_claim = "claimed_by" in params
+        self._store_supports_lease_renewal = callable(getattr(self.store, "renew_task_lease", None))
+        self._store_supports_fenced_finalization = callable(
+            getattr(self.store, "finalize_claimed_task", None)
+        )
 
     def _claim(self, task_id: str | None = None) -> EngineeringTask | None:
         if self._store_supports_lease_claim:
@@ -69,34 +90,100 @@ class EngineeringWorker:
         if task is None:
             return False
         logger.info("Worker %s claimed task %s", self.worker_id, task.id)
-        attempt = Attempt(task_id=task.id)
+        attempt = Attempt(task_id=task.id, generation=max(1, task.claim_generation))
+        heartbeat_stop = Event()
+        ownership_lost = Event()
+        heartbeat: Thread | None = None
+        if self._store_supports_lease_renewal and self._store_supports_lease_claim:
+            heartbeat = Thread(
+                target=self._renew_lease,
+                args=(task.id, heartbeat_stop, ownership_lost),
+                name=f"lease-heartbeat-{task.id}",
+                daemon=True,
+            )
+            heartbeat.start()
         try:
             result = self.handler(task)
         except Exception as exc:
+            self._stop_heartbeat(heartbeat_stop, heartbeat)
+            if ownership_lost.is_set():
+                logger.warning(
+                    "Worker %s lost lease for task %s; ignoring stale failure", self.worker_id, task.id
+                )
+                return True
             # Fail-closed: record the failure, never crash the drain loop.
             logger.exception("Handler failed for task %s: %s", task.id, exc)
             attempt.status = "FAILED"
             attempt.completed_at = time.time()
-            self.store.create_attempt(attempt)
             task.status = TaskStatus.FAILED
-            self.store.save_task(task)
+            task.metadata["error"] = "Task execution failed"
+            if self._store_supports_fenced_finalization:
+                self._finalize_claimed_task(task, attempt)
+            else:
+                self.store.create_attempt(attempt)
+                self.store.save_task(task)
+            return True
+
+        self._stop_heartbeat(heartbeat_stop, heartbeat)
+        if ownership_lost.is_set():
+            logger.warning("Worker %s lost lease for task %s; ignoring stale result", self.worker_id, task.id)
             return True
 
         attempt.status = "SUCCEEDED"
         attempt.completed_at = time.time()
-        self.store.create_attempt(attempt)
-        self.store.save_checkpoint(
-            Checkpoint(
-                task_id=task.id,
-                attempt_id=attempt.id,
-                sequence=1,
-                phase="execute",
-                state_snapshot={"result": result},
-            )
+        checkpoint = Checkpoint(
+            task_id=task.id,
+            attempt_id=attempt.id,
+            sequence=1,
+            phase="execute",
+            state_snapshot={"result": result},
         )
+        if isinstance(result, dict):
+            task.metadata.update(result)
+        else:
+            task.metadata["result"] = result
         task.status = TaskStatus.SUCCEEDED
-        self.store.save_task(task)
+        if self._store_supports_fenced_finalization:
+            self._finalize_claimed_task(task, attempt, checkpoint)
+        else:
+            self.store.create_attempt(attempt)
+            self.store.save_checkpoint(checkpoint)
+            self.store.save_task(task)
         return True
+
+    def _finalize_claimed_task(
+        self,
+        task: EngineeringTask,
+        attempt: Attempt,
+        checkpoint: Checkpoint | None = None,
+    ) -> bool:
+        finalize_store = cast(FencedFinalizingEngineeringStore, self.store)
+        finalize = finalize_store.finalize_claimed_task
+        persisted = finalize(task, attempt, self.worker_id, checkpoint)
+        if not persisted:
+            logger.warning(
+                "Worker %s lost lease for task %s; ignoring stale completion", self.worker_id, task.id
+            )
+        return persisted
+
+    def _renew_lease(self, task_id: str, stop: Event, ownership_lost: Event) -> None:
+        interval = max(0.01, min(30.0, self.lease_seconds / 3.0))
+        store = cast(LeaseRenewingEngineeringStore, self.store)
+        while not stop.wait(interval):
+            try:
+                if not store.renew_task_lease(task_id, self.worker_id, self.lease_seconds):
+                    ownership_lost.set()
+                    return
+            except Exception:
+                logger.exception("Worker %s could not renew lease for task %s", self.worker_id, task_id)
+                ownership_lost.set()
+                return
+
+    @staticmethod
+    def _stop_heartbeat(stop: Event, heartbeat: Thread | None) -> None:
+        stop.set()
+        if heartbeat is not None:
+            heartbeat.join(timeout=1.0)
 
     def run(self, max_tasks: int | None = None) -> int:
         """Drain claimable tasks until the queue is empty (or ``max_tasks`` hit).

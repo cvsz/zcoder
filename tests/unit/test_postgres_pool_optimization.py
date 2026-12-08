@@ -6,7 +6,6 @@ without Docker).
 
 from __future__ import annotations
 
-import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
@@ -14,10 +13,11 @@ from contextlib import suppress
 import psycopg2
 import pytest
 
+from tests.postgres_test_support import configured_test_database_url
 from zcoder.infrastructure.stores.postgres import PostgresControlPlaneStore
 
 # Use the local postgres DSN from the test environment
-TEST_DSN = os.environ.get("TEST_DATABASE_URL") or os.environ.get("DATABASE_URL")
+TEST_DSN = configured_test_database_url()
 
 
 def _pg_reachable() -> bool:

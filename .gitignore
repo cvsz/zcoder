@@ -20,6 +20,7 @@ env/
 *.gguf.*
 
 # Env / secrets — never commit real credentials
+.env.supabase
 .env
 .env.*
 !.env.example

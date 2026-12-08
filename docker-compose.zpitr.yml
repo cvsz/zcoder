@@ -1,28 +1,25 @@
 services:
   zpitr:
+    container_name: zPITR
     build:
       context: ./deploy/docker/zpitr
       dockerfile: Dockerfile
-      args:
-        PG_MAJOR: ${ZCODER_PITR_PG_MAJOR:-16}
     command: ["daemon"]
     environment:
-      PGHOST: ${ZCODER_PITR_PGHOST:?Set the dedicated ZCoder PostgreSQL host}
-      PGPORT: ${ZCODER_PITR_PGPORT:-5432}
-      PGUSER: ${ZCODER_PITR_PGUSER:?Set the dedicated least-privilege replication role}
+      PGHOST: zpostgresql
+      PGPORT: "5432"
+      PGUSER: zcoder
       PGDATABASE: zcoder_db
-      PGPASSWORD_FILE: /run/secrets/zcoder_pitr_password
-      CANDIDATE_SHA: ${CANDIDATE_SHA:-}
-      PITR_EVIDENCE_UID: ${PITR_EVIDENCE_UID:?Set the host user id for protected drill evidence}
-      PITR_EVIDENCE_GID: ${PITR_EVIDENCE_GID:?Set the host group id for protected drill evidence}
+      PGPASSWORD_FILE: /run/secrets/zcoder_postgres_password
+      CANDIDATE_SHA: ${CANDIDATE_SHA:-f7de74125291232d4dce137b22c3629f9fac108c}
     secrets:
-      - zcoder_pitr_password
+      - zcoder_postgres_password
     volumes:
       - zpitr_wal_archive:/var/backups/wal_archive
       - zpitr_base_backups:/var/backups/base_backups
       - ./docs/evidence:/app/evidence
     networks:
-      - zcoder_pitr_primary
+      - zpostgresql_network
     restart: unless-stopped
 
 volumes:
@@ -32,10 +29,9 @@ volumes:
     name: zpitr_base_backups
 
 networks:
-  zcoder_pitr_primary:
+  zpostgresql_network:
     external: true
-    name: ${ZCODER_PITR_NETWORK:?Set the dedicated ZCoder PostgreSQL network}
 
 secrets:
-  zcoder_pitr_password:
-    file: ${ZCODER_PITR_SECRET_SOURCE:?Set the dedicated PITR replication password file}
+  zcoder_postgres_password:
+    file: ${ZCODER_POSTGRES_SECRET_SOURCE:-${HOME}/.config/zcoder/postgresql.password}

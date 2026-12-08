@@ -6,16 +6,16 @@ without Docker).
 
 from __future__ import annotations
 
-import os
 from contextlib import suppress
 
 import psycopg2
 import pytest
 
+from tests.postgres_test_support import configured_test_database_url
 from zcoder.domain.models.legacy_job import Job, JobStatus
 from zcoder.infrastructure.stores.postgres import PostgresControlPlaneStore
 
-TEST_DSN = os.environ.get("TEST_DATABASE_URL") or os.environ.get("DATABASE_URL")
+TEST_DSN = configured_test_database_url()
 
 
 def _pg_reachable() -> bool:

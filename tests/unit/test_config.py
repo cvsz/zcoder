@@ -14,6 +14,21 @@ def test_get_default_when_missing():
     assert cfg.get("nonexistent", "fallback") == "fallback"
 
 
+def test_temperature_default_and_persistence(isolated_config, monkeypatch):
+    monkeypatch.delenv("ZCODER_TEMPERATURE", raising=False)
+    cfg = Config()
+    assert cfg.get("temperature") == 0.3
+    cfg.set("temperature", 0.65)
+
+    assert Config().get("temperature") == 0.65
+
+
+@pytest.mark.parametrize("temperature", [-0.1, 1.1, True, float("inf")])
+def test_temperature_rejects_values_outside_supported_range(isolated_config, temperature):
+    with pytest.raises(ValueError, match="temperature"):
+        Config().set("temperature", temperature)
+
+
 def test_set_and_get_roundtrip(isolated_config):
     cfg = Config()
     cfg.set("api_key", "sk-ant-test-value")

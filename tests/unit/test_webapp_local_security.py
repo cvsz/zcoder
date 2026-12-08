@@ -10,7 +10,13 @@ import webapp.backend.server as server
 
 
 @pytest.fixture
-def client():
+def client(tmp_path, monkeypatch):
+    from webapp.backend.task_queue import WebTaskQueue
+
+    queue = WebTaskQueue(tmp_path / "web-tasks.db")
+    monkeypatch.setattr(queue, "start", lambda _handler: None)
+    monkeypatch.setattr(server, "_task_queue", queue)
+    monkeypatch.setenv("ZCODER_WEB_API_KEY", "test-web-api-key")
     return TestClient(server.app, base_url="http://localhost")
 
 
@@ -53,6 +59,12 @@ def test_cross_origin_json_preflight_is_rejected(client):
 
     assert response.status_code == 400
     assert "access-control-allow-origin" not in response.headers
+
+
+def test_cors_allowed_headers_include_bearer_authentication():
+    cors = next(item for item in server.app.user_middleware if item.cls.__name__ == "CORSMiddleware")
+
+    assert "Authorization" in cors.kwargs["allow_headers"]
 
 
 def test_cross_origin_reads_do_not_receive_cors_permission(client):

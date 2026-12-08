@@ -12,11 +12,9 @@ Covers:
   9. Enterprise Audit Log Export (with zero secret leakage)
 """
 
-import os
-
-import psycopg2
 import pytest
 
+from tests.postgres_test_support import configured_test_database_url, postgres_is_available
 from zcoder.domain.models.tenant import (
     ApiKey,
     CrossTenantViolationError,
@@ -32,16 +30,11 @@ from zcoder.infrastructure.auth.scim import ScimProvisioningService
 from zcoder.infrastructure.stores.enterprise_postgres import EnterprisePostgresStore
 from zcoder.services.agent_runtime import Job, JobStatus
 
-PG_URL = os.environ.get("TEST_DATABASE_URL", "postgresql://zcoder:zcoder@zpostgressql:5432/zcoder_db")
+PG_URL = configured_test_database_url()
 
 
 def pg_is_available():
-    try:
-        conn = psycopg2.connect(PG_URL, connect_timeout=2)
-        conn.close()
-        return True
-    except Exception:
-        return False
+    return postgres_is_available(PG_URL)
 
 
 pytestmark = pytest.mark.skipif(not pg_is_available(), reason="PostgreSQL test container not reachable")

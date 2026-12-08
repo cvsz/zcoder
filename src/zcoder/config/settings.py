@@ -1,6 +1,7 @@
 """zcoder.config.settings.py — Configuration management"""
 
 import json
+import math
 import os
 import tempfile
 from typing import Any, TypedDict, cast
@@ -24,6 +25,7 @@ class ConfigFields(TypedDict, total=False):
     model: str
     base_url: str
     api_key: str
+    temperature: float
 
     # Reasoning / thinking controls
     reasoning_effort: str  # "low", "medium", "high"
@@ -63,6 +65,7 @@ DEFAULT_CONFIG: ConfigFields = {
     "model": "zcoder-flash",
     "base_url": "http://localhost:11434",
     "api_key": "",
+    "temperature": 0.3,
     "reasoning_effort": "medium",
     "max_tokens": 8192,
     "context_window": 32768,
@@ -142,6 +145,16 @@ class Config:
 
     def _coerce_value(self, key: str, value: Any) -> Any:
         """Coerce a raw config value to the expected type for the given key."""
+        if key == "temperature":
+            if isinstance(value, bool):
+                raise ValueError("temperature must be a number between 0.0 and 1.0")
+            try:
+                temperature = float(value)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("temperature must be a number between 0.0 and 1.0") from exc
+            if not math.isfinite(temperature) or not 0.0 <= temperature <= 1.0:
+                raise ValueError("temperature must be a finite number between 0.0 and 1.0")
+            return temperature
         expected_type = ConfigFields.__annotations__.get(key)
         if expected_type is None or expected_type == Any:
             return value
@@ -228,6 +241,7 @@ class Config:
                 f"Unknown config key: {key}",
                 details={"key": key, "valid_keys": sorted(ConfigFields.__annotations__.keys())},
             )
+        value = self._coerce_value(key, value)
         updated = dict(self._data)
         updated[key] = value
         self._write_config(updated)

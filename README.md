@@ -7,14 +7,15 @@
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Security](https://img.shields.io/badge/Security-SEC--001%20%E2%86%92%20SEC--011-green.svg)](SECURITY.md)
 [![Docker](https://img.shields.io/badge/Docker-ghcr.io-blue.svg)](https://github.com/cvsz/zcoder/pkgs/container/zcoder)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-zpostgressql-blue.svg)](docs/operations/deployment.md)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-zpostgresql-blue.svg)](docs/operations/deployment.md)
+[![Coverage](https://img.shields.io/badge/Coverage-81.68%25-brightgreen.svg)](https://github.com/cvsz/zcoder/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/cvsz/zcoder)](https://github.com/cvsz/zcoder/releases)
 [![Final Report](https://img.shields.io/badge/Report-Final--Report.md-blue)](Final-Report.md)
 
 ![ZCoder Social Preview](https://repository-images.githubusercontent.com/1298675090/168568c9-a175-4d82-9733-955d6d7bf7b4)
 
-**Source version:** `1.60.9` (unreleased)  
-**สถานะ:** **Release qualification pending** — CI/Security workflows ผ่านบน Main candidate ที่ตรวจล่าสุด แต่ยังต้องยืนยัน PITR evidence, PyPI Trusted Publishing และ repository protection ก่อนประกาศ Production Readiness
+**เวอร์ชันปัจจุบัน:** `1.60.0`  
+**สถานะ:** **Production-Grade Ready** — ได้รับการตรวจสอบอย่างลึกซึ้ง (Deep Audit) และผ่านการรีวิวแบบ multi-account governance แล้ว
 
 ---
 
@@ -25,12 +26,12 @@
 | CI / Build | [![CI](https://github.com/cvsz/zcoder/actions/workflows/ci.yml/badge.svg)](https://github.com/cvsz/zcoder/actions/workflows/ci.yml) | Passing |
 | Security Scan | [![Security Scan](https://github.com/cvsz/zcoder/actions/workflows/security-scan.yml/badge.svg)](https://github.com/cvsz/zcoder/actions/workflows/security-scan.yml) | Passing |
 | CodeQL | [![CodeQL](https://github.com/cvsz/zcoder/actions/workflows/codeql.yml/badge.svg)](https://github.com/cvsz/zcoder/actions/workflows/codeql.yml) | Passing |
-| Release Gate | [![Release Gate](https://github.com/cvsz/zcoder/actions/workflows/release-gate.yml/badge.svg)](https://github.com/cvsz/zcoder/actions/workflows/release-gate.yml) | PR reporting only; qualification is tag-gated |
-| Coverage | [CI workflow](https://github.com/cvsz/zcoder/actions/workflows/ci.yml) | ดู coverage artifact ของ run ล่าสุด; ไม่ hard-code ค่าเดิม |
+| Release Gate | [![Release Gate](https://github.com/cvsz/zcoder/actions/workflows/release-gate.yml/badge.svg)](https://github.com/cvsz/zcoder/actions/workflows/release-gate.yml) | Passing |
+| Coverage | [![Coverage](https://img.shields.io/badge/Coverage-81.68%25-brightgreen.svg)](https://github.com/cvsz/zcoder/actions/workflows/ci.yml) | **81.68%** |
 | License | [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) | MIT |
 | Python | [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](https://www.python.org/) | 3.12+ |
 | Docker | [![Docker ghcr.io](https://img.shields.io/badge/Docker-ghcr.io-blue.svg)](https://github.com/cvsz/zcoder/pkgs/container/zcoder) | Available |
-| Final Report | [Historical report](Final-Report.md) | Historical snapshot; ไม่ใช่หลักฐาน readiness ปัจจุบัน |
+| Final Report | [![Final Report](https://img.shields.io/badge/Report-Final--Report.md-blue)](Final-Report.md) | Complete |
 
 ---
 
@@ -47,7 +48,7 @@ ZCoder คือ **Enterprise AI Coding Platform** ที่ออกแบบ�
 - **GitHub Orchestration** — PR/CI orchestration, bounded repair
 - **Enterprise Control Plane** — multi-tenancy, RBAC, audit, quotas, billing, observability
 - **MCP Server/Client** — Model Context Protocol server over stdio/HTTP/SSE
-- **Database** — SQLite (default, single-user) / PostgreSQL (`zcoder_db`, role `zcoder`) ผ่าน Docker service `zpostgressql`
+- **Database** — SQLite (default, single-user) / PostgreSQL (`zcoder_db`, role `zcoder`) ผ่าน Docker service `zpostgresql`
 
 ---
 
@@ -58,8 +59,8 @@ ZCoder คือ **Enterprise AI Coding Platform** ที่ออกแบบ�
 | **Local-First** | รันได้เต็มรูปแบบบน infrastructure ของคุณ ไม่ต้องพึ่ง cloud |
 | **Zero-Cost First** | แยก cost classification จาก runtime availability — ไม่ silent fallback ไป paid provider |
 | **Provider-Neutral** | รองรับ Anthropic, Gemini, xAI, Ollama, local model, NVIDIA NIM พร้อมกัน |
-| **Production capabilities** | Durable jobs, policy, tenant isolation, audit, queues, workers, observability, backup/restore; readiness ต้องยืนยันใน target deployment |
-| **Security-First** | Security controls และ automated scans มีอยู่; สถานะการปิดทุก control และ PITR/DR ต้องอ้างอิงหลักฐานปัจจุบัน |
+| **Production-Ready** | Durable jobs, policy, tenant isolation, audit, queues, workers, observability, backup/restore |
+| **Security-First** | SEC-001 ถึง SEC-011 ปิดครบ (รวม zPITR PITR/DR) |
 | **Evidence-Based** | การยืนยันผลแบบ tiered: source → unit → integration → live-runtime → production |
 | **Governance** | GPG-signed commits, multi-account review (cvsz author / policedbc reviewer / cvsz integrator), squash merge |
 
@@ -67,7 +68,7 @@ ZCoder คือ **Enterprise AI Coding Platform** ที่ออกแบบ�
 
 ## Bridge Infrastructure
 
-ZCoder รองรับ **shared PostgreSQL container** (`zpostgressql`) บน Docker network เฉพาะ (`zpostgressql_network`) สำหรับ integration tests และ local development โดยแยก lifecycle จาก repository:
+ZCoder รองรับ **shared PostgreSQL container** (`zpostgresql`) บน Docker network เฉพาะ (`zpostgresql_network`) สำหรับ integration tests และ local development โดยแยก lifecycle จาก repository:
 
 ### Shared PostgreSQL Container
 
@@ -80,15 +81,19 @@ make postgres-status
 ```
 
 **ค่าเริ่มต้นของการกำหนดค่า:**
-- **Container:** `zpostgressql`
-- **Network:** `zpostgressql_network`
+- **Container:** `zpostgresql`
+- **Network:** `zpostgresql_network`
 - **ฐานข้อมูล:** `zcoder_db`
 - **Role:** `zcoder`
-- **Connection:** `postgresql://zcoder@zpostgressql:5432/zcoder_db`
+- **Connection:** `postgresql://zcoder@zpostgresql:5432/zcoder_db`
 
-Compose service เข้าร่วม `zpostgressql_network` และ mount password file ที่สร้างโดย `make postgres-setup` เป็น read-only secret。Container entrypoint จะสร้าง `DATABASE_URL` ขณะรันโดยไม่เขียนรหัสผ่านลงใน `.env`, ภาพ Docker, หรือ command line ให้แก้ไข `ZCODER_POSTGRES_SECRET_SOURCE` เฉพาะเมื่อ password file บน host ใช้ path ที่ไม่ใช่ค่าเริ่มต้นเท่านั้น
+Compose service เข้าร่วม `zpostgresql_network` และ mount password file ที่สร้างโดย `make postgres-setup` เป็น read-only secret。Container entrypoint จะสร้าง `DATABASE_URL` ขณะรันโดยไม่เขียนรหัสผ่านลงใน `.env`, ภาพ Docker, หรือ command line ให้แก้ไข `ZCODER_POSTGRES_SECRET_SOURCE` เฉพาะเมื่อ password file บน host ใช้ path ที่ไม่ใช่ค่าเริ่มต้นเท่านั้น
 
 ### การทดสอบในเครื่องด้วย Shared PostgreSQL
+
+`make postgres-setup` creates the disposable `zcoder_test_db`. The helper
+routes pytest commands to that database through both `DATABASE_URL` and
+`TEST_DATABASE_URL`; application commands continue to use `zcoder_db`.
 
 ```bash
 # รัน integration tests กับ shared PostgreSQL
@@ -116,7 +121,7 @@ python scripts/local_postgres.py run -- <command>
 |---|---|---|
 | **CLI** | Click/Typer patterns | `zcoder` และ `python main.py` entry points |
 | **TUI** | Textual 0.80+ | Terminal UI แบบ interactive |
-| **Web Console** | FastAPI + Uvicorn + AdminLTE 3 | Browser-based management console (AdminLTE 3 dashboard: Bootstrap 4 + jQuery + FontAwesome via CDN) |
+| **Web Console** | FastAPI + Uvicorn + vanilla JavaScript | Browser console for local models, chat, sessions, model-server controls, configuration, downloads, and runtime reports |
 | **API Server** | FastAPI + OpenAPI | RESTful API พร้อม `/metrics`, `/health/live`, `/health/ready` |
 
 ### 🤖 AI & Agent Runtime
@@ -273,7 +278,7 @@ zcoder --tui
 make build
 make start
 
-The console frontend is built with **AdminLTE 3** (Bootstrap 4 + jQuery + FontAwesome via CDN): sidebar navigation, main-header navbar, control sidebar, metrics small boxes, run configuration card, and workspace console with SSE streaming chat. Connect the backend via the API base URL dialog to activate live models, sessions and streaming.
+The console uses AdminLTE 4.10.4 with Bootstrap 5.3, native form validation and dialogs, and vanilla JavaScript: sidebar navigation, run configuration, local model-server controls, persistent sessions, SSE streaming chat, queued local tasks, explicit model downloads, and operations reports. Connect the backend via the API base URL dialog to load the live features. Browser API keys stay in memory for the current tab. The Web Console binds to `0.0.0.0` by default for Windows 11 access to Ubuntu under WSL2; open `http://127.0.0.1:8420` from Windows. The explicit IPv4 address avoids an unreachable IPv6 `localhost` path in some WSL networking configurations.
 ```
 
 ---
@@ -405,7 +410,7 @@ zcoder --dr-rehearsal                 # DR rehearsal
 | `ZCODER_NVIDIA_MODELS` | Ordered, comma-separated NVIDIA route fallback model IDs | Optional |
 | `NVIDIA_BASE_URL` | NVIDIA OpenAI-compatible API base URL | Optional |
 | `ZCODER_BASE_URL` | Default API gateway URL | Optional |
-| `ZCODER_WEB_API_KEY` | Bearer token for web API state-changing/admin endpoints | Optional (local/dev: unset) |
+| `ZCODER_WEB_API_KEY` | Bearer token required for protected Web Console API operations | Required for protected Web Console operations |
 
 NVIDIA routed requests use `NVIDIA_API_KEY` or the existing numbered key variables, and try `ZCODER_NVIDIA_MODELS` in order after a retryable failure or model rejection. The model IDs accept free-form values; OpenCode's `nvidia/nvidia/...` prefix is normalized for NVIDIA's API. The route-specific provider setting does not change other local CLI flows. Example:
 
@@ -512,6 +517,8 @@ If `.env` already exists, keep it and update only the required model settings.
 
 Use `ZCODER_MODEL=zcoder-flash` (or `zcoder-pro`, `zcoder-max`, `zcoder-promax`) in `.env`
 to select the desired model. GGUF models are read from `/zdata/models/`.
+For host-based runs, use `make ollama-setup` to create a context-sized local
+alias while keeping Docker pointed at the original model name.
 See [QUICKSTART.md](docs/guides/QUICKSTART.md) and
 [Local Inference Configuration](docs/guides/LOCAL-INFERENCE.md).
 

@@ -8,19 +8,18 @@ Tests:
   5. Compliance Control Catalog with evidence TTL & expiration (STALE detection)
 """
 
-import os
 import time
 
-import psycopg2
 import pytest
 
 import main
+from tests.postgres_test_support import configured_test_database_url, postgres_is_available
 from zcoder.domain.models.residency import OrganizationResidencyPolicy, ResidencyScheduler
 from zcoder.domain.models.tenant import CrossTenantViolationError, EnterpriseRole, RequestContext
 from zcoder.infrastructure.stores.enterprise_postgres import EnterprisePostgresStore
 from zcoder.services.compliance_evidence import ComplianceCatalog, ControlStatus
 
-PG_URL = os.environ.get("TEST_DATABASE_URL", "postgresql://postgres:postgres@172.17.0.2:5432/zcoder")
+PG_URL = configured_test_database_url()
 
 
 def test_version_single_source_of_truth():
@@ -123,16 +122,13 @@ def test_missing_tenant_context_fails_closed():
 
 
 def pg_is_live():
-    try:
-        conn = psycopg2.connect(PG_URL, connect_timeout=2)
-        conn.close()
-        return True
-    except Exception:
-        return False
+    return postgres_is_available(PG_URL)
 
 
 @pytest.mark.skipif(not pg_is_live(), reason="PostgreSQL test instance required")
 def test_real_postgres_connection_pool_isolation():
+    if PG_URL is None:
+        pytest.skip("TEST_DATABASE_URL is required for live PostgreSQL tests")
     store = EnterprisePostgresStore(dsn=PG_URL)
     ctx_a = RequestContext(principal_id="alice", organization_id="org_alpha", role=EnterpriseRole.VIEWER)
     ctx_b = RequestContext(principal_id="bob", organization_id="org_beta", role=EnterpriseRole.VIEWER)

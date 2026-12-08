@@ -1,9 +1,9 @@
 # รายงานการตรวจสอบเชิงลึกและการอัปเกรดระบบ ZCoder (Full Audit & Upgrade Report)
 
-**วันที่และเวลา:** 2026-11-23 17:39:00 +07:00  
-**Repository:** `cvsz/zcoder`  
-**Branch:** `feat/ollama-migration-zpostgressql`  
-**Pull Request:** [#254 (refactor: migrate inference to Ollama and standardize zpostgressql)](https://github.com/cvsz/zcoder/pull/254)  
+**วันที่และเวลา:** 2026-11-23 17:39:00 +07:00
+**Repository:** `cvsz/zcoder`
+**Branch:** `feat/ollama-migration-zpostgressql`
+**Pull Request:** [#254 (refactor: migrate inference to Ollama and standardize zpostgressql)](https://github.com/cvsz/zcoder/pull/254)
 **GPG Signed Commit:** `f78ffc951fff348929ef921767f4d59ff21b1807`
 
 ---
@@ -92,3 +92,14 @@
 - **สถานะลายเซ็น:** `Good signature from "cvsz (zcoder signing) <seaza@msn.com>"`
 - **Git Branch:** `feat/ollama-migration-zpostgressql`
 - **GitHub Pull Request:** [https://github.com/cvsz/zcoder/pull/254](https://github.com/cvsz/zcoder/pull/254)
+
+---
+
+## Correction recorded 2026-12-06
+
+The 2026-11-23 report above is retained as a historical record. Its PostgreSQL
+service, volume, and network names contain the `zpostgressql` spelling shown in
+the original report. The active ZCoder configuration was corrected to
+`zpostgresql`, `zpostgresql_data`, and `zpostgresql_network` on 2026-12-06.
+Current upgrade and rollback steps are documented in
+`docs/migration/MIGRATION.md`.

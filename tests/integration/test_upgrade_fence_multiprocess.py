@@ -20,25 +20,20 @@ from pathlib import Path
 
 import pytest
 
+from tests.postgres_test_support import configured_test_database_url, postgres_is_available
+
 try:
     import psycopg2
 except ImportError:  # pragma: no cover - psycopg2 optional in minimal envs
     psycopg2 = None  # type: ignore[assignment]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-PG_URL = os.environ.get("DATABASE_URL", "postgresql://zcoder:zcoder@zpostgressql:5432/zcoder_db")
+PG_URL = configured_test_database_url()
 WAIT_TIMEOUT = 60.0
 
 
 def _pg_available() -> bool:
-    if psycopg2 is None:
-        return False
-    try:
-        conn = psycopg2.connect(PG_URL, connect_timeout=2)
-        conn.close()
-        return True
-    except Exception:
-        return False
+    return psycopg2 is not None and postgres_is_available(PG_URL)
 
 
 pytestmark = pytest.mark.skipif(not _pg_available(), reason="PostgreSQL instance not reachable")

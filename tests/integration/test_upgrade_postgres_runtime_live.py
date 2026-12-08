@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import os
 import uuid
 
-import psycopg2
 import pytest
 
+from tests.postgres_test_support import configured_test_database_url, postgres_is_available
 from zcoder.infrastructure.stores.postgres_engineering import PostgresEngineeringStore
 from zcoder.services.upgrade_loop import LoopCheckpoint, LoopState, feature_work
 from zcoder.services.upgrade_postgres_fence import PostgresUpgradeFence, StalePostgresUpgradeFenceError
@@ -19,22 +18,15 @@ from zcoder.services.upgrade_postgres_runtime import (
 )
 from zcoder.services.upgrade_store_ledger import EngineeringStoreUpgradeLedger
 
-PG_URL = os.environ.get("DATABASE_URL", "")
+PG_URL = configured_test_database_url()
 
 
 def pg_is_available() -> bool:
-    if not PG_URL:
-        return False
-    try:
-        connection = psycopg2.connect(PG_URL, connect_timeout=2)
-        connection.close()
-        return True
-    except Exception:
-        return False
+    return postgres_is_available(PG_URL)
 
 
 pytestmark = pytest.mark.skipif(
-    not pg_is_available(), reason="DATABASE_URL PostgreSQL instance not reachable"
+    not pg_is_available(), reason="TEST_DATABASE_URL PostgreSQL instance not reachable"
 )
 
 
