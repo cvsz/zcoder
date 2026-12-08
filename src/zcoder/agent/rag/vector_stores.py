@@ -55,6 +55,7 @@ class VectorConfig:
     connection_string: str | None = None  # For pgvector
     index_path: str | None = None  # For FAISS disk-based index
     index_config: dict[str, Any] = field(default_factory=dict)  # Backend-specific index options
+    delete_rebuild_threshold: int = 100  # Num deletions before index rebuild
 
 
 @dataclass
@@ -286,6 +287,14 @@ class FAISSVectorStore(BaseVectorStore):
         else:
             # Fallback to pure numpy brute-force
             self.index = None  # Will use numpy search instead
+        # Deletion tracking: FAISS doesn't support direct deletion;
+        # we mark chunks as deleted and rebuild index periodically
+        self._deletion_count = 0
+        self.chunk_metadata: dict[str, dict[str, Any]] = {}
+        self._all_vectors: dict[int, np.ndarray] = {}
+        self.config.delete_rebuild_threshold = (
+            config.delete_rebuild_threshold if config else 100
+        )
 
     def _get_base_index(self) -> faiss.IndexFlat:
         """Get the base flat index for IVF/hnsw construction."""
@@ -348,18 +357,68 @@ class FAISSVectorStore(BaseVectorStore):
             if self.config.metric == "cosine":
                 vector = vector / (np.linalg.norm(vector) + 1e-10)
             self.index.add(vector.reshape(1, -1))
+        # Store vector for potential rebuild operations
+        try:
+            idx = int(chunk_id)
+            self._all_vectors[idx] = vector
+        except (ValueError, TypeError):
+            # Skip if chunk_id is not a valid integer
+            pass
         # If FAISS not available, we store in a fallback dict for later migration
         # (the system will degrade gracefully with numpy-only search)
+
+    def _rebuild_index(self) -> None:
+        """Rebuild the FAISS index by removing deleted chunks and re-adding active ones.
+
+        This is called periodically when deletion count exceeds the threshold.
+        It creates a new index with only the non-deleted chunks and resets the counter.
+        """
+        if not HAS_FAISS or self.index is None:
+            return
+        # Collect active (non-deleted) chunks
+        active_vectors: list[np.ndarray] = []
+        active_ids: list[int] = []
+        if self.chunk_metadata is not None:
+            for chunk_id_str, metadata in self.chunk_metadata.items():
+                if not metadata.get("deleted", False):
+                    # Convert chunk_id to integer index
+                    try:
+                        idx = int(chunk_id_str)
+                        active_vectors.append(self._all_vectors[idx])
+                        active_ids.append(idx)
+                    except (ValueError, IndexError):
+                        # Skip chunks with non-numeric IDs or out of range
+                        pass
+        # Create new index with only active vectors
+        if active_vectors and self.index.ntotal > 0:
+            # Build a new flat index with active vectors
+            new_index = faiss.IndexFlatL2(self.dimension)
+            active_array = np.vstack(active_vectors)
+            new_index.add(active_array)
+            self.index = new_index
+        # Reset deletion counter
+        self._deletion_count = 0
 
     def delete(self, chunk_id: str) -> None:
         """Delete a chunk from the FAISS index.
 
         Note: FAISS does not support efficient deletion; in practice we
         mark chunks as deleted and rebuild the index periodically.
+
+        This implementation:
+        1. Marks the chunk as deleted in the metadata store
+        2. Triggers periodic index rebuild when deletion count exceeds threshold
         """
         if HAS_FAISS and self.index is not None:
-            # FAISS doesn't have a direct delete; we'll rebuild or mark inactive
-            pass  # TODO: implement proper deletion or marking
+            # Mark chunk as deleted in metadata
+            if self.chunk_metadata is not None:
+                self.chunk_metadata[chunk_id]["deleted"] = True
+            # Track deletion count for periodic rebuild
+            self._deletion_count += 1
+            if self._deletion_count >= self.config.delete_rebuild_threshold:
+                self._rebuild_index()
+            # Note: FAISS doesn't have a direct delete operation;
+            # search results will filter out deleted chunks via metadata
 
     def get_chunk(self, chunk_id: str) -> dict[str, Any] | None:
         """Get chunk metadata from FAISS store.

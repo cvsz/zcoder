@@ -112,14 +112,22 @@ class AuthPlugin:
         Subclasses should override this method to implement their
         authentication logic.
         """
-        raise NotImplementedError(f"{self.__class__.__name__}.authenticate() not implemented")
+        return AuthResult(
+            success=False,
+            error_message=f"{self.__class__.__name__}.authenticate() not implemented for this plugin type",
+            error_code="not_implemented",
+        )
 
     def validate_token(self, token: str) -> AuthResult:
         """Validate an authentication token.
 
         Subclasses should override this method to implement token validation.
         """
-        raise NotImplementedError(f"{self.__class__.__name__}.validate_token() not implemented")
+        return AuthResult(
+            success=False,
+            error_message=f"{self.__class__.__name__}.validate_token() not implemented for this plugin type",
+            error_code="not_implemented",
+        )
 
     def check_permission(
         self,
@@ -131,7 +139,14 @@ class AuthPlugin:
 
         Subclasses should override this method to implement permission checking.
         """
-        raise NotImplementedError(f"{self.__class__.__name__}.check_permission() not implemented")
+        return PermissionResult(
+            allowed=False,
+            principal_id=principal_id,
+            resource=resource,
+            action=action,
+            reason="Permission check not implemented for this plugin type",
+            error_code="not_implemented",
+        )
 
     def create_session(
         self,
