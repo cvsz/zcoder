@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 main.py — ZCoder CLI
-Version 1.60.0 | Gap-audit finding: --thinking always sent manual
+Version 1.60.9 | Gap-audit finding: --thinking always sent manual
 thinking.type="enabled"+budget_tokens, which is a 400 error on every
 current-generation model (Opus 4.7/4.8, Sonnet 5, Fable 5, Mythos 5,
 Mythos Preview) and deprecated on Opus 4.6/Sonnet 4.6. claude_thinking.py

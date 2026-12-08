@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zcoder"
-version = "1.60.0"
+version = "1.60.9"
 description = "ZCoder CLI — enterprise-grade edition"
 readme = "README.md"
 requires-python = ">=3.12"

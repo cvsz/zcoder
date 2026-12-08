@@ -15,14 +15,14 @@ This runbook provides actionable standard operating procedures (SOP) for recover
 
 **Recovery Procedures**:
 - **Transient Connection Loss**: PostgreSQL connection pool auto-reconnects with exponential backoff.
-- **Catastrophic Database Loss (Restore Drill)**:
-  1. Spin up a clean PostgreSQL instance.
-  2. Locate latest verified backup: `ls -lt /var/backups/zcoder/pgdump_*.sql.gz | head -n 1`
-  3. Execute restore drill command:
-     ```bash
-     python -c "from backup_restore import BackupManager; bm = BackupManager(); print(bm.run_restore_drill('latest_backup_id'))"
-     ```
-  4. Run database schema migration / verification: `python main.py --health-check-deep`
+- **Backup restore rehearsal (isolated target only)**: follow
+  [`docs/operations/dr-rehearsal.md`](dr-rehearsal.md). Use a real backup ID
+  from its manifest and set `RESTORE_DRILL_DATABASE_URL` to a separate,
+  disposable PostgreSQL database. The drill does not perform production
+  recovery or WAL replay; never point its target URL at the production database.
+- **Production recovery**: use the approved, environment-specific recovery
+  procedure and incident authority. Do not treat a logical `pg_dump` restore
+  rehearsal or `--health-check-deep` as a production restore or schema migration.
 
 ---
 

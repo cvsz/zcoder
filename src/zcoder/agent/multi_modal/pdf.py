@@ -223,10 +223,27 @@ def extract_pdf_structure(
                 seen.add(h["title"])
                 unique_headings.append(h)
 
+        # Basic list detection: lines starting with "- ", "* ", "1.", "2.", etc.
+        detected_lists = []
+        for line in text.split("\n"):
+            stripped = line.strip()
+            if stripped.startswith(("- ", "* ", "1. ", "2. ", "3. ", "4. ", "5. ")):
+                detected_lists.append(
+                    {
+                        "page": page_num,
+                        "list_item": stripped,
+                        "list_type": "bullet" if stripped.startswith(("- ", "* ")) else "numbered",
+                    }
+                )
+        if detected_lists:
+            lists = detected_lists
+        elif lists is None:
+            lists = []
+
         return {
             "headings": sorted(unique_headings, key=lambda h: (h["page"], h["level"])),
             "tables": tables,
-            "lists": lists,  # Basic list detection not implemented yet
+            "lists": lists,
             "outline": outline,
         }
     except Exception as e:

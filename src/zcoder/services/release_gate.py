@@ -47,7 +47,7 @@ _PATH_REWRITES = {
 # candidate SHA, committed under docs/evidence/. Anchor arithmetic: from
 # src/zcoder/services/release_gate.py the repository root is parents[3].
 EVIDENCE_DIR = Path(__file__).resolve().parents[3] / "docs" / "evidence"
-PITR_EVIDENCE_SCHEMA_VERSION = 1
+PITR_EVIDENCE_SCHEMA_VERSION = 2
 
 # Hosted checks each promoted gate depends on. PITR relies on the hosted
 # test matrix, which executes the backup/restore drill coverage; the
@@ -138,23 +138,28 @@ class ProductionReleaseGate(_LegacyProductionReleaseGate):
 
     @staticmethod
     def _load_pitr_evidence(sha: str) -> dict | None:
-        """Load production WAL/restore evidence bound to the exact candidate."""
+        """Load Operations-attested production evidence bound to the exact candidate."""
         configured = os.environ.get("ZCODER_PITR_EVIDENCE_JSON")
+        if not configured:
+            return None
         try:
-            if configured:
-                data = json.loads(configured)
-            else:
-                path = EVIDENCE_DIR / f"pitr-qualification-{sha[:8]}.json"
-                data = json.loads(path.read_text(encoding="utf-8"))
-        except (FileNotFoundError, json.JSONDecodeError):
+            data = json.loads(configured)
+        except json.JSONDecodeError:
             return None
         if not isinstance(data, dict):
             return None
         required = (
             data.get("schema") == PITR_EVIDENCE_SCHEMA_VERSION,
             data.get("sha") == sha,
+            data.get("environment") == "production",
+            data.get("attestation_source") == "operations",
+            isinstance(data.get("production_wal_target"), str)
+            and bool(re.fullmatch(r"[A-Za-z0-9._:/#-]{1,240}", data["production_wal_target"])),
             data.get("wal_archive_verified") is True,
+            data.get("isolated_recovery_verified") is True,
             data.get("restore_drill_passed") is True,
+            data.get("application_data_validation_passed") is True,
+            _is_utc_timestamp(data.get("recovery_target_time_utc")),
             _pitr_evidence_is_fresh(data),
             isinstance(data.get("evidence_ref"), str)
             and bool(re.fullmatch(r"[A-Za-z0-9._:/#-]{1,240}", data["evidence_ref"])),
@@ -233,6 +238,18 @@ class ProductionReleaseGate(_LegacyProductionReleaseGate):
                     and "Requires exact-candidate production" not in lim
                 ]
 
+            final = self.gates.get("FINAL")
+            if final is not None and pitr.verdict != GateVerdict.PASS:
+                limitation = "Depends on exact-candidate production PITR qualification."
+                final.verdict = GateVerdict.UNKNOWN
+                final.evidence_level = EvidenceLevel.E0_CODE_EXISTS
+                final.notes = (
+                    f"Final release remains unqualified for candidate {sha[:12]} "
+                    "because production PITR evidence is missing or invalid."
+                )
+                if limitation not in final.limitations:
+                    final.limitations.append(limitation)
+
     @staticmethod
     def _mark_gate_pending(gate: GateResult, name: str) -> None:
         gate.verdict = GateVerdict.UNKNOWN
@@ -265,14 +282,24 @@ __all__ = [
 
 def _pitr_evidence_is_fresh(data: dict) -> bool:
     tested_at = data.get("tested_at")
-    if not isinstance(tested_at, str) or not tested_at.endswith("Z"):
-        return False
-    try:
-        timestamp = datetime.fromisoformat(tested_at[:-1] + "+00:00")
-    except ValueError:
+    timestamp = _parse_utc_timestamp(tested_at)
+    if timestamp is None:
         return False
     now = datetime.now(UTC)
     return now - timedelta(days=30) <= timestamp <= now
+
+
+def _is_utc_timestamp(value: object) -> bool:
+    return _parse_utc_timestamp(value) is not None
+
+
+def _parse_utc_timestamp(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value.endswith("Z"):
+        return None
+    try:
+        return datetime.fromisoformat(value[:-1] + "+00:00")
+    except ValueError:
+        return None
 
 
 if __name__ == "__main__":
