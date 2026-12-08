@@ -54,7 +54,6 @@ try:
 
     _PG_AVAILABLE = True
 except ImportError:
-    psycopg = None
     if not _PSYCOPG2_AVAILABLE:
         _PG_AVAILABLE = False
 

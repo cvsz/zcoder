@@ -57,3 +57,15 @@ def test_external_url_accepts_exclusively_public_dns(monkeypatch):
 def test_external_url_rejects_userinfo_hostname_confusion():
     with pytest.raises(ValueError, match="userinfo"):
         validate_external_http_url("https://public.example@127.0.0.1/internal")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://[64:ff9b::a00:1]/internal",
+        "http://[2002:0a00:0001::1]/internal",
+    ],
+)
+def test_external_url_rejects_non_public_transition_ipv6(url):
+    with pytest.raises(ValueError, match="non-public"):
+        validate_external_http_url(url)

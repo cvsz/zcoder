@@ -16,7 +16,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from typing import Any
+
+from zcoder.core.outbound_security import safe_external_urlopen, validate_external_http_url
 
 # Maximum bytes to fetch from a URL
 WEB_FETCH_MAX_BYTES = 1_000_000  # 1 MB
@@ -70,12 +73,10 @@ def parse_fetch_args(args: dict[str, Any]) -> str:
     if parsed.scheme not in ("http", "https"):
         raise WebFetchArgsError(f"url scheme must be http or https, got {parsed.scheme!r}")
 
-    # Block loopback/private addresses for security
-    hostname = parsed.hostname or ""
-    if hostname in ("127.0.0.1", "::1", "localhost"):
-        raise WebFetchArgsError("loopback addresses are not allowed")
-    if hostname.startswith("10.") or hostname.startswith("172.16.") or hostname.startswith("192.168."):
-        raise WebFetchArgsError("private network addresses are not allowed")
+    try:
+        validate_external_http_url(url)
+    except ValueError as exc:
+        raise WebFetchArgsError(str(exc)) from exc
 
     return url
 
@@ -90,21 +91,34 @@ def extract_title(html_content: str) -> str | None:
 
 
 def extract_text(html_content: str) -> str:
-    """Extract readable text from HTML content."""
-    # Remove script and style elements
-    text = re.sub(r"<script(?:\s+[^>]*)?>.*?</script\s*>", "", html_content, flags=re.DOTALL | re.IGNORECASE)
-    text = re.sub(r"<style(?:\s+[^>]*)?>.*?</style\s*>", "", text, flags=re.DOTALL | re.IGNORECASE)
+    """Extract readable text while excluding script and style contents."""
 
-    # Remove HTML tags
-    text = re.sub(r"<[^>]+>", " ", text)
+    class _TextExtractor(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__(convert_charrefs=True)
+            self.parts: list[str] = []
+            self.suppressed_tags: list[str] = []
 
-    # Decode HTML entities
-    text = html.unescape(text)
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            if tag in {"script", "style"}:
+                self.suppressed_tags.append(tag)
+            elif not self.suppressed_tags and tag in {"br", "p", "div", "li", "h1", "h2", "h3"}:
+                self.parts.append(" ")
 
-    # Collapse whitespace
-    text = re.sub(r"\s+", " ", text).strip()
+        def handle_endtag(self, tag: str) -> None:
+            if self.suppressed_tags:
+                if tag == self.suppressed_tags[-1]:
+                    self.suppressed_tags.pop()
+            elif tag in {"br", "p", "div", "li", "h1", "h2", "h3"}:
+                self.parts.append(" ")
 
-    return text
+        def handle_data(self, data: str) -> None:
+            if not self.suppressed_tags:
+                self.parts.append(data)
+
+    parser = _TextExtractor()
+    parser.feed(html_content)
+    return re.sub(r"\s+", " ", " ".join(parser.parts)).strip()
 
 
 def fetch_url(url: str, max_bytes: int = WEB_FETCH_MAX_BYTES) -> WebFetchResult:
@@ -113,6 +127,7 @@ def fetch_url(url: str, max_bytes: int = WEB_FETCH_MAX_BYTES) -> WebFetchResult:
     Mirrors deepseek-harness web fetch provider: fetches URL with redirects,
     validates content type, extracts text from HTML, enforces size limits.
     """
+    url = parse_fetch_args({"url": url})
     req = urllib.request.Request(
         url,
         headers={
@@ -130,7 +145,7 @@ def fetch_url(url: str, max_bytes: int = WEB_FETCH_MAX_BYTES) -> WebFetchResult:
 
     while redirects < WEB_FETCH_MAX_REDIRECTS:
         try:
-            with urllib.request.urlopen(req, timeout=15) as resp:  # nosec B310
+            with safe_external_urlopen(req, timeout=15) as resp:
                 content_type = resp.headers.get("Content-Type", "")
                 # Extract media type without charset
                 media_type = content_type.split(";")[0].strip().lower() if content_type else ""
