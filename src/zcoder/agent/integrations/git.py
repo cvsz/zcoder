@@ -116,7 +116,10 @@ def cmd_git_commit(
     if write:
         result = subprocess.run(  # nosec B603  # fixed argv git invocation, no shell
             # Temporarily disable GPG signing to avoid passphrase prompt in batch mode
-            [GIT_BIN, "config", "commit.gpgsign", "false"], cwd=cwd, capture_output=True, text=True
+            [GIT_BIN, "config", "commit.gpgsign", "false"],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
         )
         if result.returncode != 0:
             print(f"\n✗ Failed to set git config: {result.stderr}")

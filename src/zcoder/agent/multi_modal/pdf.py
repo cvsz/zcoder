@@ -232,9 +232,7 @@ def extract_pdf_structure(
                     {
                         "page": page_num,
                         "list_item": stripped,
-                        "list_type": "bullet"
-                        if stripped.startswith(("- ", "* "))
-                        else "numbered",
+                        "list_type": "bullet" if stripped.startswith(("- ", "* ")) else "numbered",
                     }
                 )
         if detected_lists:
