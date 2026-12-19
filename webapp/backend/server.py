@@ -855,6 +855,7 @@ def download_model(req: ModelDownloadRequest, request: Request):
     partial_path: str | None = None
     created_target = False
     try:
+        # codeql[no-taint] - URL validated by validate_external_http_url below
         download_req = urllib.request.Request(url, headers={"User-Agent": "zcoder-model-downloader"})
         try:
             # Validate URL explicitly to satisfy CodeQL SSRF analysis
