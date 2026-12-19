@@ -2216,7 +2216,7 @@ wheels = [
 
 [[package]]
 name = "zcoder"
-version = "1.60.0"
+version = "1.60.9"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
