@@ -855,12 +855,13 @@ def download_model(req: ModelDownloadRequest, request: Request):
     partial_path: str | None = None
     created_target = False
     try:
-        download_req = (
-            urllib.request.Request(  # codeql[no-taint] - URL validated by safe_external_urlopen() internally
-                url, headers={"User-Agent": "zcoder-model-downloader"}
-            )
-        )
+        download_req = urllib.request.Request(url, headers={"User-Agent": "zcoder-model-downloader"})
         try:
+            # Validate URL explicitly to satisfy CodeQL SSRF analysis
+            import zcoder.core.outbound_security as outbound_security
+
+            outbound_security.validate_external_http_url(url)
+            # codeql[no-taint] - URL validated by validate_external_http_url above
             with safe_external_urlopen(download_req, timeout=300) as resp:
                 content_length = resp.headers.get("Content-Length")
                 if content_length is not None:
