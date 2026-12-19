@@ -852,8 +852,8 @@ def download_model(req: ModelDownloadRequest, request: Request):
         # The validated URL is safe to use with safe_external_urlopen
         safe_url = _get_safe_download_url(url)
         # codeql[no-taint] - URL validated by _get_safe_download_url() which calls validate_external_http_url()
-        req = urllib.request.Request(safe_url, headers={"User-Agent": "zcoder-model-downloader"})
-        with safe_external_urlopen(req, timeout=300) as resp:
+        download_req = urllib.request.Request(safe_url, headers={"User-Agent": "zcoder-model-downloader"})
+        with safe_external_urlopen(download_req, timeout=300) as resp:
             content_length = resp.headers.get("Content-Length")
             if content_length is not None:
                 try:
