@@ -11,6 +11,9 @@ from zcoder.core.exceptions import ConfigError
 CONFIG_PATH = os.path.expanduser("~/.zcoder-config.json")
 LEGACY_CONFIG_PATH = os.path.expanduser("~/.ai-coder-config.json")
 
+# Config file format version for backward compatibility tracking
+CONFIG_VERSION = "1.0.0"
+
 
 class ConfigFields(TypedDict, total=False):
     """Typed config fields for zcoder configuration.
@@ -97,11 +100,19 @@ class Config:
     All config fields are typed via :class:`ConfigFields`. Unknown keys
     in the stored config are preserved but ignored unless they match a
     known field.
+
+    Config file format version tracking: if the stored config lacks a
+    ``__version__`` field, it is automatically upgraded to the current
+    format version on first load.
     """
 
     def __init__(self) -> None:
         self._data: ConfigFields = cast(ConfigFields, dict(DEFAULT_CONFIG))
         read_path = CONFIG_PATH if os.path.exists(CONFIG_PATH) else LEGACY_CONFIG_PATH
+        
+        # Track config upgrade status
+        config_upgraded = False
+        
         if os.path.exists(read_path):
             try:
                 with open(read_path) as f:
@@ -111,6 +122,15 @@ class Config:
                         f"Config file {read_path} does not contain a JSON object",
                         details={"path": read_path},
                     )
+                # Check and upgrade config version if needed
+                if raw.get("__version__") != CONFIG_VERSION:
+                    import logging
+                    logging.getLogger(__name__).info(
+                        "Upgrading config from %s to %s", raw.get("__version__"), CONFIG_VERSION
+                    )
+                    raw["__version__"] = CONFIG_VERSION
+                    self._write_config(raw)
+                    config_upgraded = True
                 coerced = self._validate_and_coerce(raw)
                 self._data.update(coerced)
             except ConfigError:
@@ -120,6 +140,11 @@ class Config:
                 pass
         # Env vars override file values; they are the highest precedence layer.
         self._apply_env_overrides()
+        
+        # Log if config was upgraded
+        if config_upgraded:
+            import logging
+            logging.getLogger(__name__).info("Config upgraded to version %s", CONFIG_VERSION)
 
     def _validate_and_coerce(self, raw: dict[str, Any]) -> ConfigFields:
         """Validate and coerce raw config dict into typed ConfigFields.
@@ -286,5 +311,62 @@ class Config:
         # Only publish the new state after the durable write succeeded.
         self._data = cast(ConfigFields, updated)
 
+    def validate(self) -> list[str]:
+        """Validate the current configuration and return a list of issues.
+
+        Returns empty list if config is valid, or a list of human-readable
+        warning messages for any issues found.
+        """
+        issues: list[str] = []
+        provider = self.get("provider", "")
+        model = self.get("model", "")
+        base_url = self.get("base_url", "")
+        
+        # Provider must be valid
+        from zcoder.core.providers import resolve_provider
+        try:
+            resolved_provider = resolve_provider(provider)
+        except ValueError as e:
+            issues.append(f"Invalid provider '{provider}': {e}")
+        
+        # Model must not be empty
+        if not model:
+            issues.append("Model must be specified")
+        
+        # base_url must be valid for non-local providers
+        if resolved_provider and resolved_provider not in ("local", "ollama"):
+            if not base_url:
+                issues.append(f"base_url required for provider '{provider}'")
+            else:
+                # Validate URL scheme
+                from urllib.parse import urlparse
+                parsed = urlparse(base_url)
+                if parsed.scheme not in ("http", "https"):
+                    issues.append("base_url must use http or https scheme")
+        
+        # Temperature must be valid
+        temperature = self.get("temperature", 0.3)
+        try:
+            temp_float = float(temperature)
+            if not (0.0 <= temp_float <= 1.0):
+                issues.append("temperature must be between 0.0 and 1.0")
+        except (ValueError, TypeError):
+            issues.append("temperature must be a valid number")
+        
+        # Max tokens must be positive
+        max_tokens = self.get("max_tokens", 8192)
+        try:
+            max_tokens_int = int(max_tokens)
+            if max_tokens_int <= 0:
+                issues.append("max_tokens must be a positive integer")
+        except (ValueError, TypeError):
+            issues.append("max_tokens must be a valid integer")
+        
+        # Sandbox should be enabled for security
+        if not self.get("sandbox_enabled", True):
+            issues.append("Recommend keeping sandbox_enabled=True for security")
+        
+        return issues
+    
     def all(self):
         return dict(self._data)

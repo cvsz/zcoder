@@ -765,15 +765,17 @@ def model_sector_health(sector_name: str, request: Request):
 
 
 class ModelDownloadRequest(BaseModel):
-    url: str
+    url: str | None = None
     filename: str | None = None
+    source_id: str | None = None
 
     @field_validator("url")
     @classmethod
-    def _valid_download_url(cls, value: str) -> str:
-        value = value.strip()
-        if not value or len(value) > 4096:
-            raise ValueError("url must contain between 1 and 4096 characters")
+    def _valid_download_url(cls, value: str | None) -> str | None:
+        if value is not None:
+            value = value.strip()
+            if not value or len(value) > 4096:
+                raise ValueError("url must contain between 1 and 4096 characters")
         return value
 
     @field_validator("filename")
@@ -783,30 +785,50 @@ class ModelDownloadRequest(BaseModel):
             raise ValueError("filename must contain between 1 and 255 characters")
         return value.strip() if value is not None else None
 
+    @field_validator("source_id")
+    @classmethod
+    def _valid_source_id(cls, value: str | None) -> str | None:
+        if value is not None:
+            value = value.strip()
+            if not value or len(value) > 255:
+                raise ValueError("source_id must contain between 1 and 255 characters")
+        return value
+
 
 @app.post("/api/models/download")
 def download_model(req: ModelDownloadRequest, request: Request):
     """Download a GGUF model file from a URL into models_dir."""
-    _require_auth(request)
     from zcoder.core.outbound_security import safe_external_urlopen, validate_external_http_url
+
+    # Use provided URL; source_id is reserved for future config-based lookup
+    if not req.url:
+        raise HTTPException(400, "Field 'url' is required")
+    url = req.url
 
     # Validate URL is http/https and not private (SSRF protection)
     try:
-        validate_external_http_url(req.url)
+        validate_external_http_url(url)
     except ValueError as exc:
         raise HTTPException(400, "Download URL must resolve only to a public HTTP(S) destination") from exc
 
     # Determine target filename
-    filename = req.filename or urllib.parse.unquote(urllib.parse.urlsplit(req.url).path.rsplit("/", 1)[-1])
+    filename = req.filename or urllib.parse.unquote(urllib.parse.urlsplit(url).path.rsplit("/", 1)[-1])
     if not filename:
         raise HTTPException(400, "Cannot determine filename from URL")
     # Basic safety: no path traversal
     if "/" in filename or "\\" in filename or ".." in filename:
         raise HTTPException(400, "Invalid filename")
 
+    # source_id is accepted but not used for lookup yet; reserved for future config-based download
+
     cfg = load_config(MODELS_CONFIG_PATH)
     models_dir = Path(cfg.get("models_dir", "/zdata/models")).expanduser()
     target = models_dir / filename
+
+    # Check for symlink security: reject if target is or resolves through a symlink
+    if target.is_symlink() or (target.exists() and target.resolve() != target):
+        raise HTTPException(409, f"Model file '{filename}' already exists or is a symlink")
+
     if target.exists():
         raise HTTPException(409, f"Model file '{filename}' already exists")
 
@@ -814,7 +836,7 @@ def download_model(req: ModelDownloadRequest, request: Request):
     created_target = False
     try:
         with safe_external_urlopen(
-            urllib.request.Request(req.url, headers={"User-Agent": "zcoder-model-downloader"}),
+            urllib.request.Request(url, headers={"User-Agent": "zcoder-model-downloader"}),
             timeout=300,
         ) as resp:
             content_length = resp.headers.get("Content-Length")

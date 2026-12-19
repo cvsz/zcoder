@@ -359,6 +359,29 @@ def build_child_env(
 # ── Text prefix reading ─────────────────────────────────────────────────────
 
 
+def redact_secret(value: str) -> str:
+    """Redact secret patterns from a string, returning a sanitized copy.
+
+    Handles common secret formats:
+    - sk- prefixed API keys (Anthropic, OpenAI, etc.)
+    - Generic token assignments
+    - Password/secret assignments
+    """
+    import re as _re
+
+    # Replace sk- API keys with redacted marker
+    redacted = _re.sub(r"sk-[a-zA-Z0-9-]{20,}", "[REDACTED-API-KEY]", value)
+    # Replace password assignments
+    redacted = _re.sub(r"password\s*=\s*['\"][^'\"]{4,}", "password=[REDACTED]", redacted)
+    # Replace secret assignments
+    redacted = _re.sub(r"secret\s*=\s*['\"][^'\"]{4,}", "secret=[REDACTED]", redacted)
+    # Replace token assignments
+    redacted = _re.sub(r'(?i)token\s*=\s*["\'][^"\']{4,}', 'token=[REDACTED]', redacted)
+    # Replace API key assignments
+    redacted = _re.sub(r'(?i)api_key\s*=\s*["\'][^"\']{4,}', 'api_key=[REDACTED]', redacted)
+    return redacted
+
+
 def assert_no_secret(text: str, field: str = "text") -> None:
     """Raise :exc:`SecurityError` if ``text`` contains a secret pattern.
 
@@ -370,22 +393,14 @@ def assert_no_secret(text: str, field: str = "text") -> None:
     @param field - field name used in error messages
     @throws SecurityError if a secret pattern is detected
     """
-    import re as _re
-
-    patterns = [
-        _re.compile(r"sk-[a-zA-Z0-9-]{20,}"),  # API keys (minimum 20 chars after sk-)
-        _re.compile(r"password\s*=\s*['\"][^'\"]{4,}"),  # password assignments
-        _re.compile(r"secret\s*=\s*['\"][^'\"]{4,}"),  # secret assignments
-    ]
-    for pattern in patterns:
-        if pattern.search(text):
-            raise SecurityError(f"{field} contains a secret pattern")
+    if contains_secret(text):
+        raise SecurityError(f"{field} contains a secret pattern")
 
 
 def contains_secret(text: str) -> bool:
     """Check whether ``text`` contains a secret pattern.
 
-    Same heuristic as {@link assert_no_secret} but returns a boolean instead
+    Same heuristic as ``assert_no_secret`` but returns a boolean instead
     of raising an exception.
 
     @param text - text to scan for secrets

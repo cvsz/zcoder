@@ -6,12 +6,16 @@ services:
       dockerfile: Dockerfile
     command: ["daemon"]
     environment:
-      PGHOST: zpostgresql
-      PGPORT: "5432"
-      PGUSER: zcoder
-      PGDATABASE: zcoder_db
+      PGHOST: ${ZCODER_PITR_PGHOST:?}
+      PGPORT: ${ZCODER_PITR_PGPORT:-5432}
+      PGUSER: ${ZCODER_PITR_PGUSER:-zcoder}
+      PGDATABASE: ${ZCODER_PITR_PGDATABASE:-zcoder_db}
       PGPASSWORD_FILE: /run/secrets/zcoder_postgres_password
       CANDIDATE_SHA: ${CANDIDATE_SHA:-f7de74125291232d4dce137b22c3629f9fac108c}
+      ZCODER_PITR_NETWORK: ${ZCODER_PITR_NETWORK:?}
+      ZCODER_PITR_SECRET_SOURCE: ${ZCODER_PITR_SECRET_SOURCE:?}
+      PITR_EVIDENCE_UID: ${PITR_EVIDENCE_UID:?}
+      PITR_EVIDENCE_GID: ${PITR_EVIDENCE_GID:?}
     secrets:
       - zcoder_postgres_password
     volumes:

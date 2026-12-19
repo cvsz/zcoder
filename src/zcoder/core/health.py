@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 import time
 import urllib.parse
@@ -17,6 +18,9 @@ class CheckResult:
     ok: bool
     detail: str = ""
 
+    def to_dict(self) -> dict:
+        return {"name": self.name, "ok": self.ok, "detail": self.detail}
+
 
 @dataclass
 class HealthReport:
@@ -30,7 +34,7 @@ class HealthReport:
     def to_dict(self) -> dict:
         return {
             "status": "healthy" if self.healthy else "unhealthy",
-            "checks": [{"name": c.name, "ok": c.ok, "detail": c.detail} for c in self.checks],
+            "checks": [c.to_dict() for c in self.checks],
         }
 
 
@@ -75,6 +79,47 @@ def _check_python_version() -> CheckResult:
     )
 
 
+def _check_disk_space() -> CheckResult:
+    """Check that there's sufficient disk space for operations."""
+    try:
+        total, used, free = shutil.disk_usage("/")
+        min_free = 1024 * 1024  # 1 GB minimum
+        ok = free >= min_free
+        detail = f"Free: {free // (1024**3):.2f} GB" if ok else f"Free: {free // (1024**3):.2f} GB (minimum {min_free // (1024**3)} GB required)"
+        return CheckResult("disk_space", ok, detail)
+    except Exception as e:
+        return CheckResult("disk_space", False, str(e))
+
+
+def _check_memory_availability() -> CheckResult:
+    """Check available memory for model operations."""
+    try:
+        # Read /proc/meminfo on Linux
+        with open("/proc/meminfo") as f:
+            meminfo = f.read()
+        mem_total_kb = None
+        mem_available_kb = None
+        for line in meminfo.splitlines():
+            if line.startswith("MemTotal:"):
+                mem_total_kb = int(line.split()[1])
+            elif line.startswith("MemAvailable:"):
+                mem_available_kb = int(line.split()[1])
+        
+        if mem_total_kb is None or mem_available_kb is None:
+            return CheckResult("memory_availability", False, "Could not read memory info")
+        
+        available_gb = mem_available_kb / (1024 ** 2)
+        min_gb = 4.0  # minimum 4GB available for model ops
+        ok = available_gb >= min_gb
+        detail = f"Available: {available_gb:.2f} GB (minimum {min_gb} GB required)" if ok else f"Available: {available_gb:.2f} GB (minimum {min_gb} GB required)"
+        return CheckResult("memory_availability", ok, detail)
+    except FileNotFoundError:
+        # Not Linux, skip detailed check
+        return CheckResult("memory_availability", True, "Non-Linux system (check skipped)")
+    except Exception as e:
+        return CheckResult("memory_availability", False, str(e))
+
+
 def _check_live_model(model: str = "zcoder-flash") -> CheckResult:
     """Deep check — make one minimal request to the configured local model."""
     try:
@@ -94,6 +139,8 @@ def run_health_check(deep: bool = False) -> HealthReport:
     report.checks.append(_check_config_writable())
     model_check = _check_model_config()
     report.checks.append(model_check)
+    report.checks.append(_check_disk_space())
+    report.checks.append(_check_memory_availability())
 
     if deep and model_check.ok:
         model = os.getenv("ZCODER_MODEL", "zcoder-flash")

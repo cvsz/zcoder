@@ -35,11 +35,33 @@ class ZCoderError(Exception):
         self.__cause__ = cause
 
     def to_dict(self) -> dict:
+        """Convert exception to dict, redacting any secrets in details."""
+        import re as _re
+        
+        def _redact(s: str) -> str:
+            """Redact sk- API key patterns from a string."""
+            return _re.sub(r"sk-[a-zA-Z0-9-]{20,}", "[REDACTED]", s) if isinstance(s, str) else s
+        
+        safe_details = {}
+        if self.details:
+            for key, value in self.details.items():
+                if isinstance(value, str):
+                    safe_details[key] = _redact(value)
+                else:
+                    safe_details[key] = value
         return {
             "error_code": self.error_code,
-            "message": self.message,
-            "details": self.details,
+            "message": _redact(self.message) if isinstance(self.message, str) else self.message,
+            "details": safe_details,
         }
+
+    def __str__(self) -> str:
+        """Human-readable error string, never includes secrets."""
+        base = super().__str__()
+        # Remove any potential secret patterns from the string representation
+        import re as _re
+        safe = _re.sub(r"sk-[a-zA-Z0-9-]{20,}", "[REDACTED]", base) if base else base
+        return safe
 
 
 class ConfigError(ZCoderError):
