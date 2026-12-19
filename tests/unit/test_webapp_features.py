@@ -27,6 +27,7 @@ def client(monkeypatch, request):
     monkeypatch.setattr(server, "_task_queue", queue)
     monkeypatch.setenv("ZCODER_WEB_API_KEY", "test-web-api-key")
     monkeypatch.setenv("ZCODER_MODEL", "local")
+    monkeypatch.setenv("ZCODER_WEB_ALLOWED_HOSTS", "localhost,testserver")
     monkeypatch.setattr(server, "_load_sectors", lambda: [])
     return TestClient(
         server.app,

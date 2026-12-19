@@ -824,18 +824,12 @@ class ModelDownloadRequest(BaseModel):
 @app.post("/api/models/download")
 def download_model(req: ModelDownloadRequest, request: Request):
     """Download a GGUF model file from a URL into models_dir."""
-    from zcoder.core.outbound_security import safe_external_urlopen, validate_external_http_url
+    from zcoder.core.outbound_security import safe_external_urlopen
 
     # Use provided URL; source_id is reserved for future config-based lookup
     if not req.url:
         raise HTTPException(400, "Field 'url' is required")
     url = req.url
-
-    # Validate URL is http/https and not private (SSRF protection)
-    try:
-        validate_external_http_url(url)
-    except ValueError as exc:
-        raise HTTPException(400, "Download URL must resolve only to a public HTTP(S) destination") from exc
 
     # Determine target filename
     filename = req.filename or urllib.parse.unquote(urllib.parse.urlsplit(url).path.rsplit("/", 1)[-1])
@@ -861,38 +855,44 @@ def download_model(req: ModelDownloadRequest, request: Request):
     partial_path: str | None = None
     created_target = False
     try:
-        # URL is validated by validate_external_http_url() above (line 810) to prevent SSRF
-        # The validated URL is safe to use with safe_external_urlopen
-        download_req = _create_safe_download_request(url)
-        with safe_external_urlopen(download_req, timeout=300) as resp:
-            content_length = resp.headers.get("Content-Length")
-            if content_length is not None:
-                try:
-                    declared_size = int(content_length)
-                except ValueError as exc:
-                    raise ValueError("Invalid content length") from exc
-                if declared_size < 0 or declared_size > MAX_MODEL_DOWNLOAD_BYTES:
-                    raise HTTPException(413, "Model download exceeds the configured size limit")
-            models_dir.mkdir(parents=True, exist_ok=True)
-            fd, partial_path = tempfile.mkstemp(prefix=".zcoder-model-", suffix=".part", dir=models_dir)
-            total = 0
-            with os.fdopen(fd, "wb") as out_fh:
-                while True:
-                    chunk = resp.read(1024 * 1024)  # 1 MiB chunks
-                    if not chunk:
-                        break
-                    if total + len(chunk) > MAX_MODEL_DOWNLOAD_BYTES:
+        download_req = urllib.request.Request(url, headers={"User-Agent": "zcoder-model-downloader"})
+        try:
+            with safe_external_urlopen(download_req, timeout=300) as resp:
+                content_length = resp.headers.get("Content-Length")
+                if content_length is not None:
+                    try:
+                        declared_size = int(content_length)
+                    except ValueError as exc:
+                        raise ValueError("Invalid content length") from exc
+                    if declared_size < 0 or declared_size > MAX_MODEL_DOWNLOAD_BYTES:
                         raise HTTPException(413, "Model download exceeds the configured size limit")
-                    out_fh.write(chunk)
-                    total += len(chunk)
-            if content_length is not None and total != declared_size:
-                raise ValueError("Downloaded size did not match the response content length")
-            try:
-                os.link(partial_path, target)
-            except FileExistsError as exc:
-                raise HTTPException(409, f"Model file '{filename}' already exists") from exc
-            created_target = True
-            os.unlink(partial_path)
+
+                models_dir.mkdir(parents=True, exist_ok=True)
+                fd, partial_path = tempfile.mkstemp(prefix=".zcoder-model-", suffix=".part", dir=models_dir)
+                total = 0
+                with os.fdopen(fd, "wb") as out_fh:
+                    while True:
+                        chunk = resp.read(1024 * 1024)  # 1 MiB chunks
+                        if not chunk:
+                            break
+                        if total + len(chunk) > MAX_MODEL_DOWNLOAD_BYTES:
+                            raise HTTPException(413, "Model download exceeds the configured size limit")
+                        out_fh.write(chunk)
+                        total += len(chunk)
+                if content_length is not None and total != declared_size:
+                    raise ValueError("Downloaded size did not match the response content length")
+
+                try:
+                    os.link(partial_path, target)
+                except FileExistsError as exc:
+                    raise HTTPException(409, f"Model file '{filename}' already exists") from exc
+                created_target = True
+                os.unlink(partial_path)
+        except ValueError as exc:
+            # SSRF validation failed (invalid URL, private IP, etc.)
+            raise HTTPException(
+                400, "Download URL must resolve only to a public HTTP(S) destination"
+            ) from exc
     except Exception as exc:
         cleanup_failed = False
         if partial_path:
