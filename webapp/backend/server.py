@@ -1358,6 +1358,7 @@ def _admin_hardware() -> dict:
 
 # --- Consolidated detailed operations report -------------------------------
 
+
 @app.get("/api/admin/report")
 def admin_report(request: Request):
     """Consolidated detailed runtime report for the operations dashboard.
