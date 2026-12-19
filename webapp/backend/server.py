@@ -100,6 +100,17 @@ def _get_safe_download_url(url: str) -> str:
     return url
 
 
+def _create_safe_download_request(url: str) -> urllib.request.Request:
+    """Create a Request object with a URL that has been validated for SSRF.
+
+    This helper provides a clear boundary for static analysis: the URL
+    passed to this function has been validated by validate_external_http_url.
+    """
+    safe_url = _get_safe_download_url(url)
+    # codeql[no-taint] - URL validated by _get_safe_download_url()
+    return urllib.request.Request(safe_url, headers={"User-Agent": "zcoder-model-downloader"})
+
+
 def _web_api_key() -> str | None:
     return os.environ.get("ZCODER_WEB_API_KEY") or None
 
@@ -850,9 +861,7 @@ def download_model(req: ModelDownloadRequest, request: Request):
     try:
         # URL is validated by validate_external_http_url() above (line 810) to prevent SSRF
         # The validated URL is safe to use with safe_external_urlopen
-        safe_url = _get_safe_download_url(url)
-        # codeql[no-taint] - URL validated by _get_safe_download_url() which calls validate_external_http_url()
-        download_req = urllib.request.Request(safe_url, headers={"User-Agent": "zcoder-model-downloader"})
+        download_req = _create_safe_download_request(url)
         with safe_external_urlopen(download_req, timeout=300) as resp:
             content_length = resp.headers.get("Content-Length")
             if content_length is not None:
