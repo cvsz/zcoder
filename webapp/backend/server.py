@@ -106,10 +106,11 @@ def _create_safe_download_request(url: str) -> urllib.request.Request:
     This helper provides a clear boundary for static analysis: the URL
     passed to this function has been validated by validate_external_http_url.
     """
-    safe_url = _get_safe_download_url(url)  # codeql[no-taint] - URL validated by _get_safe_download_url()
-    return urllib.request.Request(
+    safe_url = _get_safe_download_url(url)
+    # codeql[no-taint] - URL validated by _get_safe_download_url()
+    return urllib.request.Request(  # codeql[no-taint] - URL validated by _get_safe_download_url()
         safe_url, headers={"User-Agent": "zcoder-model-downloader"}
-    )  # codeql[no-taint] - URL validated by _get_safe_download_url()
+    )
 
 
 def _web_api_key() -> str | None:
