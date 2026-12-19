@@ -19,14 +19,26 @@ def test_hardware_profiler_and_fit_estimator():
     assert profile.ram_total_gb > 0.0
     assert profile.gpu_vendor in ("NVIDIA", "AMD", "APPLE", "CPU_ONLY")
 
-    # Fit estimation
-    # 7B model @ 4-bit requires ~4.5 GB -> should fit in standard system RAM/VRAM
-    fit_7b = local_ai_stack.HardwareProfiler.estimate_fit(profile, parameter_size_b=7.0, quantization_bits=4)
+    # Fit estimation using a mocked profile with sufficient memory to verify logic
+    # 7B model @ 4-bit requires ~4.375 GB -> should fit in standard system RAM/VRAM
+    mock_profile = local_ai_stack.HardwareProfile(
+        os_name=profile.os_name,
+        architecture=profile.architecture,
+        cpu_cores=profile.cpu_cores,
+        ram_total_gb=16.0,
+        ram_available_gb=12.0,
+        gpu_vendor=profile.gpu_vendor,
+        gpu_device=profile.gpu_device,
+        vram_gb=profile.vram_gb,
+    )
+    fit_7b = local_ai_stack.HardwareProfiler.estimate_fit(
+        mock_profile, parameter_size_b=7.0, quantization_bits=4
+    )
     assert fit_7b in (local_ai_stack.ModelFit.FITS, local_ai_stack.ModelFit.MAYBE)
 
     # 400B model @ 16-bit requires ~800 GB -> does not fit on standard desktop
     fit_huge = local_ai_stack.HardwareProfiler.estimate_fit(
-        profile, parameter_size_b=400.0, quantization_bits=16
+        mock_profile, parameter_size_b=400.0, quantization_bits=16
     )
     assert fit_huge == local_ai_stack.ModelFit.DOES_NOT_FIT
 

@@ -7,6 +7,8 @@
 # - pyproject.toml: packaging keyword strings, not a credential.
 # - tests/*: placeholder test tokens (TEST_TOKEN, abcdef123, zc_live_test_*,
 #   sk_secret_*); the paths above are historical revisions of test fixtures.
+# - IMPLEMENTATION_PLAN.md: GPG public-key fingerprint in documentation (public data),
+#   not an actual secret.
 #
 # Format: <commit>:<file>:<rule-id>:<line>
 dcdf1dfdc92cfae687770babe4e482b674dfe85f:docs/audit/TASK-LEDGER.md:generic-api-key:39
@@ -17,3 +19,4 @@ a3c773d768a763204f01c55a79edd39bf447b60f:docs/DEVELOPER-PORTAL.md:generic-api-ke
 a773576df4e6dd6a3156ff8f2919a5d58e0ae263:pyproject.toml:generic-api-key:66
 19e93c9b181a8f2ca47ec7ec0db7819ad31f4b4e:tests/test_upgrade12_product_suite.py:generic-api-key:122
 19e93c9b181a8f2ca47ec7ec0db7819ad31f4b4e:tests/test_upgrade14_localai_suite.py:generic-api-key:62
+910dd851d81962b7685d7a5fd80de097fe92d123:IMPLEMENTATION_PLAN.md:generic-api-key:6
