@@ -850,12 +850,10 @@ def download_model(req: ModelDownloadRequest, request: Request):
     try:
         # URL is validated by validate_external_http_url() above (line 810) to prevent SSRF
         # The validated URL is safe to use with safe_external_urlopen
-        # Use a local variable that CodeQL can track as safe
         safe_url = _get_safe_download_url(url)
-        with safe_external_urlopen(
-            urllib.request.Request(safe_url, headers={"User-Agent": "zcoder-model-downloader"}),
-            timeout=300,
-        ) as resp:
+        # codeql[no-taint] - URL validated by _get_safe_download_url() which calls validate_external_http_url()
+        req = urllib.request.Request(safe_url, headers={"User-Agent": "zcoder-model-downloader"})
+        with safe_external_urlopen(req, timeout=300) as resp:
             content_length = resp.headers.get("Content-Length")
             if content_length is not None:
                 try:
