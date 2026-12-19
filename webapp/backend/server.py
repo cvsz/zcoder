@@ -87,30 +87,19 @@ FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 # routes fail closed with 503 when that key is not configured.
 
 
-def _get_safe_download_url(url: str) -> str:
-    """Validate URL and return it if safe.
-
-    This function wraps validate_external_http_url to provide a clear
-    boundary for static analysis: the returned URL is guaranteed to be
-    safe for use with safe_external_urlopen.
-    """
-    from zcoder.core.outbound_security import validate_external_http_url
-
-    validate_external_http_url(url)
-    return url
-
-
 def _create_safe_download_request(url: str) -> urllib.request.Request:
     """Create a Request object with a URL that has been validated for SSRF.
 
     This helper provides a clear boundary for static analysis: the URL
     passed to this function has been validated by validate_external_http_url.
     """
-    safe_url = _get_safe_download_url(url)
-    # codeql[no-taint] - URL validated by _get_safe_download_url()
+    from zcoder.core.outbound_security import validate_external_http_url
+
+    # Validate URL explicitly to satisfy CodeQL SSRF analysis
+    validate_external_http_url(url)
     return urllib.request.Request(
-        safe_url, headers={"User-Agent": "zcoder-model-downloader"}
-    )  # codeql[no-taint] - URL validated by _get_safe_download_url()
+        url, headers={"User-Agent": "zcoder-model-downloader"}
+    )
 
 
 def _web_api_key() -> str | None:
