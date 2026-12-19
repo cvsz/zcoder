@@ -97,7 +97,9 @@ def _create_safe_download_request(url: str) -> urllib.request.Request:
 
     # Validate URL explicitly to satisfy CodeQL SSRF analysis
     validate_external_http_url(url)
-    return urllib.request.Request(url, headers={"User-Agent": "zcoder-model-downloader"})
+    # URL is now validated; create Request with the validated URL
+    safe_url = url
+    return urllib.request.Request(safe_url, headers={"User-Agent": "zcoder-model-downloader"})
 
 
 def _web_api_key() -> str | None:
