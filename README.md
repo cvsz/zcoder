@@ -401,7 +401,7 @@ zcoder --dr-rehearsal                 # DR rehearsal
 | `GEMINI_API_KEY` / `GOOGLE_API_KEY` | Google Gemini API key | Optional |
 | `XAI_API_KEY` | xAI Grok API key | Optional |
 | `OLLAMA_BASE_URL` | Ollama gateway URL | Optional |
-| `ZCODER_LOCAL_MODE` | Enable local-only mode (0/1) | Optional |
+| `ZCODER_LOCAL_MODE` | Enable local-only mode (0/1). เมื่อเปิดจะปิดกั้นการสร้างไคลเอนต์โมเดล hosted (เช่น Anthropic) และทดสอบเชื่อมต่อผู้ให้บริการระบบคลาวด์จะถูกข้ามอัตโนมัติใน `make check` | Optional |
 | `DATABASE_URL` | PostgreSQL connection string | Optional (SQLite default) |
 | `ZCODER_OTEL_ENDPOINT` | OpenTelemetry collector endpoint | Optional |
 | `ZCODER_PROVIDER` | Default provider (anthropic/gemini/xai/ollama/local) | Optional |
@@ -476,6 +476,8 @@ mypy src/zcoder --ignore-missing-imports
 pytest --cov --cov-report=term-missing
 
 # Minimum coverage: 70%
+
+> หมายเหตุ: เมื่อ `ZCODER_LOCAL_MODE=true` (ค่าเริ่มต้นใน `.env` สำหรับพัฒนาเครื่องเครื่องเดียว) ทดสอบเชื่อมต่อผู้ให้บริการ hosted/ระบบคลาวด์ (ไฟล์ `test_claude_*.py` และ `test_router_provider_parity.py`) จะถูกข้ามอัตโนมัติ เนื่องจาก AGENTS.md ห้ามเรียก API ของผู้ให้บริการคลาวด์ในโหมด local-inference-only ทดสอบเหล่านี้ยังทำงานปกติใน CI ที่ไม่ได้เปิดโหมดนี้
 ```
 
 ### CI Matrix

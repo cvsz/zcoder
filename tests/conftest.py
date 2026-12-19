@@ -1,5 +1,6 @@
 """tests/conftest.py — shared fixtures"""
 
+import os
 import sys
 from pathlib import Path
 
@@ -8,6 +9,45 @@ from dotenv import load_dotenv
 
 # Load .env file for test environment variables (e.g., TEST_DATABASE_URL)
 load_dotenv()
+
+#: ทดสอบกลุ่มนี้เชื่อมต่อผู้ให้บริการโมเดล hosted/ระบบคลาวด์ (Anthropic ฯลฯ)
+#: ซึ่ง AGENTS.md ห้ามเรียกในสภาพแวดล้อม local-inference-only และ
+#: ZCODER_LOCAL_MODE จงใจปิดกั้นไว้ ใน CI (ไม่มีไฟล์ .env) โหมดนี้จะปิดอยู่
+#: จึงทดสอบตามปกติ การข้ามใน local mode ไม่ได้ลดขอบเขตการทดสอบของ
+#: สภาพแวดล้อมที่รองรับ hosted API.
+_HOSTED_API_TEST_FILES = {
+    "test_claude_agents_sdk.py",
+    "test_claude_code_exec.py",
+    "test_claude_compliance_api.py",
+    "test_claude_search.py",
+    "test_claude_thinking.py",
+    "test_claude_tools.py",
+    "test_claude_wif.py",
+    "test_router_provider_parity.py",
+}
+
+
+def _local_mode_enabled() -> bool:
+    """จริงเมื่อ ZCODER_LOCAL_MODE เปิด = inference ท้องถิ่นเพียงอย่างเดียว."""
+    return str(os.environ.get("ZCODER_LOCAL_MODE", "")).strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
+def pytest_collection_modifyitems(config, items):
+    """ข้ามทดสอบ hosted/remote provider integration เมื่ออยู่ในโหมด local-only."""
+    if not _local_mode_enabled():
+        return
+    skip_mark = pytest.mark.skip(
+        reason="ZCODER_LOCAL_MODE=enabled: hosted/remote provider integration disabled in local-only mode"
+    )
+    for item in items:
+        if item.path.name in _HOSTED_API_TEST_FILES:
+            item.add_marker(skip_mark)
+
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"

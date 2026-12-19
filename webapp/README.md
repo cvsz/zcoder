@@ -81,6 +81,8 @@ reachable from Ubuntu itself.
 | `GET /api/sessions`, `GET/DELETE /api/sessions/:id` | List, reopen, and delete chat sessions (Bearer auth required) |
 | `POST /api/models/download` | Download a public model artifact up to 100 GiB to the configured models directory (Bearer auth required) |
 | `/api/admin/metrics`, `/providers`, `/models/catalog`, `/tasks`, `/hardware` | Administrative runtime reports (Bearer auth required); task/worker counts come from the durable local queue |
+| `GET /api/admin/report` | Consolidated detailed operations report — version, health, metrics, providers, model catalog, hardware, sessions, and runtime configuration in one authenticated call |
+| `GET /api/v2/admin/report` | Same consolidated report, tagged with `api_version: "v2"` |
 | `POST /api/admin/tasks`, `GET /api/admin/tasks/:id` | Queue and inspect a local prompt task |
 | `POST /api/admin/tasks/:id/cancel`, `/retry`, `DELETE /api/admin/tasks/:id` | Cancel queued work, retry failed work, or delete terminal history |
 
@@ -100,6 +102,29 @@ credentials.
 For a separately hosted frontend, configure the exact origin in
 `ZCODER_WEB_CORS_ORIGINS`; preflight permits `Content-Type` and `Authorization`
 only for those configured origins. CORS does not authenticate users.
+
+## Reports dashboard
+
+The **Reports** page (sidebar → Reports) is the detailed operations dashboard. It
+fetches one consolidated endpoint, `GET /api/admin/report`, and renders:
+
+- Key metrics: task count, stored sessions, configured local models, uptime,
+  available agent roles, and skills.
+- System status: runtime version, API health, database health, and job-queue
+  availability.
+- Hardware & resources: CPU cores, RAM total/available, and the loopback model
+  endpoint (credentials redacted).
+- Providers: the configured local Ollama provider with cost class and policy
+  mode.
+- Model catalog: each configured model with quantization, context length, and
+  enabled/disabled lifecycle status.
+- Sessions: count and the latest session id/preview.
+- Runtime configuration: the persisted model, temperature, and max tokens.
+
+The page refreshes on connect and can be refreshed on demand with the **Refresh
+reports** button. It requires the configured `ZCODER_WEB_API_KEY` bearer token,
+and the data is computed from live runtime state — no hardcoded placeholder
+values.
 
 Queued prompts and the selected model, agent, skill, personality, and system
 instructions are stored in `~/.zcoder/web_tasks.db` by default (override with

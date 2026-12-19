@@ -12,6 +12,22 @@ The Makefile is **well-structured, comprehensive, and functional**. All major ca
 
 ---
 
+## สถานะล่าสุด / Current status (อัปเดต 2026-12-20)
+
+หลังจากแก้ไขปัญหาใน codebase แล้ว `make check` ผ่านทั้งหมดบนโฮสต์นี้ (รันในโหมด **local-only** ตามนโยบาย local inference ของ repository; ไม่มีการเรียก hosted/remote provider API):
+
+| คำสั่ง | ผล | รายละเอียด |
+|--------|-----|-------------|
+| `make lint` | ✅ ผ่าน | ruff: All checks passed (0 ข้อผิดพลาด) |
+| `make typecheck` | ✅ ผ่าน | mypy: ไม่มีปัญหาใน 360 ไฟล์ต้นทาง |
+| `make security` | ✅ ผ่าน | bandit: ไม่พบปัญหา (No issues identified) |
+| `make test-cov` | ✅ ผ่าน | 2392 ผ่าน, 275 ข้าม, coverage 70.68% (≥ เกณฑ์ 70%) |
+| `make check` | ✅ ผ่าน | รวม lint + typecheck + security + test-cov, EXIT=0 |
+
+เอกสารส่วนที่เหลือด้านล่างบันทึกไว้ตามสถานะเมื่อวันที่ 2026-11-16 (ก่อนแก้ไข) เก็บไว้เป็นประวัติ
+
+---
+
 ## Category Analysis
 
 ### ✅ Install & Environment (`help-install`)

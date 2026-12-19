@@ -21,6 +21,9 @@ const ids = [
   "versionMetric", "sectorList", "refreshSectorsBtn", "saveConfigBtn",
   "downloadUrl", "downloadFilename", "downloadModelBtn", "downloadStatus",
   "refreshAdminBtn", "adminReport", "queueTaskBtn", "taskQueue",
+  "reportUpdatedAt", "refreshReportsBtn",
+  "metricTasks", "metricSessions", "metricModels", "metricUptime", "metricAgents", "metricSkills",
+  "reportSystem", "reportHardware", "reportProviders", "reportModels", "reportSessions", "reportConfig",
 ];
 const ui = Object.fromEntries(ids.map((id) => [id, byId(id)]));
 
@@ -504,6 +507,108 @@ function formatTaskTimestamp(value) {
   return new Date(timestamp * 1000).toLocaleString();
 }
 
+function formatUptime(seconds) {
+  const total = Number(seconds);
+  if (!Number.isFinite(total) || total < 0) return "Unknown";
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = Math.floor(total % 60);
+  const parts = [];
+  if (days) parts.push(`${days} day${days === 1 ? "" : "s"}`);
+  if (hours) parts.push(`${hours} hr`);
+  if (minutes) parts.push(`${minutes} min`);
+  if (!parts.length || secs) parts.push(`${secs} sec`);
+  return parts.join(" ");
+}
+
+function renderKeyValueTable(target, data) {
+  target.replaceChildren();
+  const entries = Object.entries(data || {});
+  if (!entries.length) {
+    const empty = document.createElement("p");
+    empty.className = "text-muted small";
+    empty.textContent = "No data reported.";
+    target.appendChild(empty);
+    return;
+  }
+  const table = document.createElement("table");
+  table.className = "table table-sm table-dark";
+  const body = document.createElement("tbody");
+  for (const [key, value] of entries) {
+    const row = document.createElement("tr");
+    const name = document.createElement("th");
+    const detail = document.createElement("td");
+    name.textContent = String(key).replace(/([A-Z])/g, " $1").replace(/^/, (m) => m.charAt(0).toUpperCase() + m.slice(1));
+    name.style.width = "42%";
+    name.style.color = "var(--muted)";
+    name.style.fontWeight = "500";
+    name.style.fontSize = "11px";
+    detail.textContent = value === null || value === undefined || value === "" ? "Unknown" :
+      typeof value === "object" ? JSON.stringify(value) : String(value);
+    detail.style.fontSize = "11px";
+    row.append(name, detail);
+    body.appendChild(row);
+  }
+  table.appendChild(body);
+  target.appendChild(table);
+}
+
+function setMetric(id, value, label) {
+  const el = byId(id);
+  if (!el) return;
+  el.textContent = value === null || value === undefined || value === "" ? "—" : value;
+}
+
+function renderReports(report) {
+  const updated = report.generated_at != null ? new Date(Number(report.generated_at) * 1000).toLocaleString() : "—";
+  byId("reportUpdatedAt").textContent = updated;
+
+  const metrics = report.metrics || {};
+  setMetric("metricTasks", metrics.total_tasks, "Tasks");
+  setMetric("metricSessions", metrics.stored_sessions, "Sessions");
+  setMetric("metricModels", metrics.configured_local_models, "Models");
+  setMetric("metricUptime", formatUptime(metrics.uptime_seconds), "Uptime");
+  setMetric("metricAgents", metrics.available_agent_roles, "Agent Roles");
+  setMetric("metricSkills", "—", "Skills");
+
+  const system = report.version || {};
+  const systemData = {
+    version: system.version,
+    api_version: report.api_version,
+    api_health: metrics.api_health,
+    database_health: metrics.database_health,
+    job_queue_availability: metrics.job_queue_availability,
+    task_database_health: metrics.task_database_health,
+  };
+  renderKeyValueTable(byId("reportSystem"), systemData);
+
+  renderKeyValueTable(byId("reportHardware"), report.hardware || {});
+  renderKeyValueTable(byId("reportProviders"), { providers: report.providers || [] });
+  renderKeyValueTable(byId("reportModels"), { catalog: (report.models && report.models.catalog) || [] });
+
+  const sessions = report.sessions || [];
+  const sessionSummary = {
+    count: sessions.length,
+    latest: sessions.length ? sessions[0].session_id : "—",
+    latest_preview: sessions.length ? sessions[0].preview : "—",
+  };
+  renderKeyValueTable(byId("reportSessions"), sessionSummary);
+
+  renderKeyValueTable(byId("reportConfig"), report.config || {});
+}
+
+async function refreshReports() {
+  byId("reportUpdatedAt").textContent = "Refreshing…";
+  try {
+    const report = await getJSON("/admin/report");
+    renderReports(report);
+  } catch (error) {
+    showError(error.message);
+    byId("reportUpdatedAt").textContent = "Refresh failed";
+  }
+}
+
 ui.queueTaskBtn.addEventListener("click", async () => {
   if (!ui.maxTokensInput.checkValidity()) {
     ui.maxTokensInput.reportValidity();
@@ -582,6 +687,7 @@ ui.refreshAdminBtn.addEventListener("click", () => {
     ui.adminReport.textContent = `Unable to load protected operations reports: ${error.message}`;
   });
 });
+ui.refreshReportsBtn.addEventListener("click", () => refreshReports());
 
 async function refreshSessions() {
   try {
@@ -773,7 +879,7 @@ async function bootstrap() {
   try {
     await getJSON("/health");
     setConnection(true, "API connected");
-    await Promise.all([loadCapabilities(), refreshSessions()]);
+    await Promise.all([loadCapabilities(), refreshSessions(), refreshReports()]);
     refreshAdminReports().then(() => {
       if (state.adminRefreshTimer === null) {
         state.adminRefreshTimer = window.setInterval(() => {

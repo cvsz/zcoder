@@ -414,9 +414,9 @@ class SessionPersistenceJSONL:
             # Check all events have required fields
             missing_fields = []
             for i, event in enumerate(events):
-                for field in ("kind", "data"):
-                    if field not in event:
-                        missing_fields.append(f"event[{i}].{field}")
+                for req_field in ("kind", "data"):
+                    if req_field not in event:
+                        missing_fields.append(f"event[{i}].{req_field}")
 
             return {
                 "valid": len(missing_fields) == 0,

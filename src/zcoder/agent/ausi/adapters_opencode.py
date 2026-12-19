@@ -59,6 +59,16 @@ class OpenCodeAdapter(BaseProviderAdapter):
     #: Free model fallback — used when configured model times out or fails
     free_model: str = "opencode/nemotron-3.5-lightning-free"
 
+    #: Pattern OpenCode emits to stderr when an internal function is in a
+    #: DEGRADED state and cannot be invoked. This is not a model issue, so
+    #: falling back to a different model will not help.
+    _DEGRADED_FUNCTION_PATTERN = "DEGRADED function cannot be invoked"
+
+    @staticmethod
+    def _is_degraded_function_error(error_text: str) -> bool:
+        """Return True if an error text indicates an OpenCode DEGRADED function."""
+        return OpenCodeAdapter._DEGRADED_FUNCTION_PATTERN in error_text
+
     def __init__(self, **kwargs):
         super().__init__(
             name=self.adapter_name,
@@ -155,6 +165,21 @@ class OpenCodeAdapter(BaseProviderAdapter):
             else:
                 # Command failed (timeout or error)
                 stderr = result.stderr or ""
+                if self._is_degraded_function_error(stderr):
+                    return AdapterResult(
+                        success=False,
+                        text="",
+                        model=model,
+                        provider=self.provider,
+                        error=(
+                            "OpenCode degraded function error: "
+                            f"{stderr[:200]}. An OpenCode internal function is in a "
+                            "degraded state and cannot be invoked. This is not a model "
+                            "issue — switching models will not help. Try restarting the "
+                            "OpenCode CLI or running 'opencode models' to verify provider "
+                            "health."
+                        ),
+                    )
                 return AdapterResult(
                     success=False,
                     text="",
@@ -386,6 +411,11 @@ class OpenCodeAdapter(BaseProviderAdapter):
         """
         # First try the configured model
         result = self._run_opencode(prompt, model or self._get_default_model())
+
+        # A DEGRADED function error is not a model issue — falling back to
+        # another model will not help. Return the error directly.
+        if not result.success and self._is_degraded_function_error(result.error):
+            return result
 
         # If the configured model fails, try the free model (FREE-FIRST behavior)
         if not result.success and model != self.free_model:

@@ -292,9 +292,7 @@ class FAISSVectorStore(BaseVectorStore):
         self._deletion_count = 0
         self.chunk_metadata: dict[str, dict[str, Any]] = {}
         self._all_vectors: dict[int, np.ndarray] = {}
-        self.config.delete_rebuild_threshold = (
-            config.delete_rebuild_threshold if config else 100
-        )
+        self.config.delete_rebuild_threshold = config.delete_rebuild_threshold if config else 100
 
     def _get_base_index(self) -> faiss.IndexFlat:
         """Get the base flat index for IVF/hnsw construction."""
