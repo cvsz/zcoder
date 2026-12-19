@@ -18,7 +18,9 @@ def main():
     parser.add_argument("--drill-id", required=True, help="Unique Rehearsal Reference")
     parser.add_argument("--tested-at", required=True, help="UTC ISO Timestamp")
     parser.add_argument("--target-time", required=True, help="Target recovery time UTC ISO Timestamp")
-    parser.add_argument("--wal-segment-count", type=int, required=True, help="Number of completed WAL segments")
+    parser.add_argument(
+        "--wal-segment-count", type=int, required=True, help="Number of completed WAL segments"
+    )
     parser.add_argument("--database-count", type=int, required=True, help="Number of restored databases")
     parser.add_argument("--evidence-hash", required=True, help="SHA256 of backup/drill proof")
     parser.add_argument("--restore-verified", action="store_true", help="Restore verification flag")
@@ -59,7 +61,7 @@ def main():
     out_file = EVIDENCE_DIR / f"pitr-local-drill-{args.sha[:8]}.json"
     out_file.write_text(json.dumps(record, indent=2), encoding="utf-8")
     out_file.chmod(0o600)
-    
+
     # Apply ownership if environment variables are set
     uid = os.environ.get("PITR_EVIDENCE_UID")
     gid = os.environ.get("PITR_EVIDENCE_GID")
@@ -68,7 +70,7 @@ def main():
             os.chown(out_file, int(uid), int(gid))
         except Exception:
             pass  # Ignore permission errors in test environments
-    
+
     print(f"[zPITR-EMITTER] Successfully written evidence to: {out_file}")
 
 
