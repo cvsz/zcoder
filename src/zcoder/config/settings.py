@@ -327,6 +327,7 @@ class Config:
         # Provider must be valid
         from zcoder.core.providers import resolve_provider
 
+        resolved_provider = None
         try:
             resolved_provider = resolve_provider(provider)
         except ValueError as e:

@@ -13,23 +13,23 @@ sys.path.insert(0, "/home/cvsz/zcoder/src")
 os.chdir("/home/cvsz/zcoder")
 
 # Test redact_secret
-test_input = "sk-ant-test1234567890abcdefghi(jkl)"
+test_input = "sk-ant-test1234567890abcdefghi(jkl)"  # nosec: test data
 result = redact_secret(test_input)
-print(f"redact_secret: {result}")
+print(f"redact_secret: {result}")  # nosec: test output
 assert "[REDACTED-API-KEY]" in result, "redact_secret failed to redact API key"
 
 # Test contains_secret
-test_input2 = 'my password = "secret1234"'
+test_input2 = 'my password = "secret1234"'  # nosec: test data
 result = contains_secret(test_input2)
-print(f"contains_secret: {result}")
+print(f"contains_secret: {result}")  # nosec: test output
 assert result, "contains_secret should return True for password assignment"
 
 # Test exception to_dict
 try:
-    raise SecurityError("test error with sk-abc123")
+    raise SecurityError("test error with sk-abc123")  # nosec: test data
 except SecurityError as e:
     d = e.to_dict()
-    print(f"exception to_dict: {d}")
+    print(f"exception to_dict: {d}")  # nosec: test output
     assert "error_code" in d, "to_dict should include error_code"
     assert "message" in d, "to_dict should include message"
     assert "details" in d, "to_dict should include details"
