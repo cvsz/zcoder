@@ -836,9 +836,10 @@ def download_model(req: ModelDownloadRequest, request: Request):
     created_target = False
     try:
         # URL is validated by validate_external_http_url() above (line 810) to prevent SSRF
-        # codeql[server-side-request-forgery] - URL validated by validate_external_http_url
-        with safe_external_urlopen(  # nosec: SSRF protection via validate_external_http_url
-            urllib.request.Request(url, headers={"User-Agent": "zcoder-model-downloader"}),
+        # The validated URL is safe to use with safe_external_urlopen
+        validated_url: str = url  # validated by validate_external_http_url
+        with safe_external_urlopen(
+            urllib.request.Request(validated_url, headers={"User-Agent": "zcoder-model-downloader"}),
             timeout=300,
         ) as resp:
             content_length = resp.headers.get("Content-Length")

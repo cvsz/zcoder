@@ -21,8 +21,6 @@ assert "[REDACTED-API-KEY]" in result, "redact_secret failed to redact API key"
 # Test contains_secret
 test_input2 = 'my password = "secret1234"'  # nosec: test data
 result = contains_secret(test_input2)
-# codeql[clear-text-logging] - test data, not actual secret
-print(f"contains_secret: {result}")  # nosec: test output
 assert result, "contains_secret should return True for password assignment"
 
 # Test exception to_dict
@@ -30,8 +28,6 @@ try:
     raise SecurityError("test error with sk-abc123")  # nosec: test data
 except SecurityError as e:
     d = e.to_dict()
-    # codeql[clear-text-logging] - test data, not actual secret
-    print(f"exception to_dict: {d}")  # nosec: test output
     assert "error_code" in d, "to_dict should include error_code"
     assert "message" in d, "to_dict should include message"
     assert "details" in d, "to_dict should include details"
