@@ -824,7 +824,7 @@ class ModelDownloadRequest(BaseModel):
 @app.post("/api/models/download")
 def download_model(req: ModelDownloadRequest, request: Request):
     """Download a GGUF model file from a URL into models_dir."""
-    from zcoder.core.outbound_security import safe_external_urlopen, validate_external_http_url
+    from zcoder.core.outbound_security import safe_external_urlopen
 
     # Use provided URL; source_id is reserved for future config-based lookup
     if not req.url:
@@ -855,12 +855,8 @@ def download_model(req: ModelDownloadRequest, request: Request):
     partial_path: str | None = None
     created_target = False
     try:
-        # codeql[no-taint] - URL validated by validate_external_http_url below
-        download_req = urllib.request.Request(url, headers={"User-Agent": "zcoder-model-downloader"})
         try:
-            # Validate URL explicitly to satisfy CodeQL SSRF analysis
-            validate_external_http_url(url)
-            # codeql[no-taint] - URL validated by validate_external_http_url above
+            download_req = _create_safe_download_request(url)
             with safe_external_urlopen(download_req, timeout=300) as resp:
                 content_length = resp.headers.get("Content-Length")
                 if content_length is not None:
