@@ -1356,6 +1356,51 @@ def _admin_hardware() -> dict:
     }
 
 
+# --- Consolidated detailed operations report -------------------------------
+
+@app.get("/api/admin/report")
+def admin_report(request: Request):
+    """Consolidated detailed runtime report for the operations dashboard.
+
+    Returns every reporting section in a single authenticated call so the
+    frontend can render a full-feature dashboard without one request per card.
+    """
+    _require_auth(request)
+    return _admin_report()
+
+
+def _admin_report() -> dict:
+    """Aggregate all detailed reporting sections into one snapshot."""
+    return {
+        "api_version": "v1",
+        "generated_at": time.time(),
+        "version": {"version": VERSION},
+        "health": run_health_check(deep=False).to_dict(),
+        "metrics": _admin_metrics(),
+        "providers": _admin_providers(),
+        "models": {
+            "catalog": _admin_models_catalog(),
+            "sectors": [
+                {
+                    "name": s.get("name"),
+                    "alias": s.get("alias"),
+                    "host": s.get("host", "127.0.0.1"),
+                    "port": s.get("port"),
+                    "enabled": bool(s.get("enabled")),
+                }
+                for s in _load_sectors()
+            ],
+        },
+        "hardware": _admin_hardware(),
+        "sessions": _list_sessions_from_db(),
+        "config": {
+            "model": Config().get("model"),
+            "temperature": Config().get("temperature"),
+            "max_tokens": Config().get("max_tokens", 8192),
+        },
+    }
+
+
 # --- API v2 Endpoints ------------------------------------------------------
 
 
@@ -1430,6 +1475,14 @@ def admin_tasks_v2(request: Request):
 def admin_hardware_v2(request: Request):
     _require_auth(request)
     res = _admin_hardware()
+    res["api_version"] = "v2"
+    return res
+
+
+@app.get("/api/v2/admin/report")
+def admin_report_v2(request: Request):
+    _require_auth(request)
+    res = _admin_report()
     res["api_version"] = "v2"
     return res
 

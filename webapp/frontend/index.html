@@ -85,6 +85,12 @@
             </a>
           </li>
           <li class="nav-item">
+            <a href="#reports" class="nav-link">
+              <i class="nav-icon bi bi-bar-chart"></i>
+              <p>Reports</p>
+            </a>
+          </li>
+          <li class="nav-item">
             <a href="#settingsPanel" class="nav-link" data-bs-toggle="offcanvas" role="button">
               <i class="nav-icon bi bi-gear"></i>
               <p>Settings</p>
@@ -197,6 +203,147 @@
               <h4 class="text-light">Local task queue</h4>
               <div id="taskQueue" class="task-queue" aria-live="polite"><p class="text-muted small">Connect to load queued tasks.</p></div>
             </div>
+          </div>
+        </section>
+
+        <!-- Detailed operations reports dashboard -->
+        <section class="card console-card mb-4" id="reports">
+          <div class="card-header d-flex justify-content-between align-items-center">
+            <h3 class="card-title text-light mb-0">Detailed Operations Reports</h3>
+            <div class="d-flex align-items-center gap-2">
+              <span id="reportUpdatedAt" class="badge text-bg-secondary small">never refreshed</span>
+              <button id="refreshReportsBtn" class="btn btn-outline-secondary btn-sm" type="button">Refresh reports</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <!-- Key metrics row -->
+            <div class="row g-3 mb-4" id="reportMetrics">
+              <div class="col-lg-2 col-6">
+                <div class="small-box metric-box">
+                  <div class="inner">
+                    <h3 id="metricTasks">—</h3>
+                    <p>Tasks</p>
+                  </div>
+                  <i class="bi bi-list-task small-box-icon" aria-hidden="true"></i>
+                </div>
+              </div>
+              <div class="col-lg-2 col-6">
+                <div class="small-box metric-box">
+                  <div class="inner">
+                    <h3 id="metricSessions">—</h3>
+                    <p>Sessions</p>
+                  </div>
+                  <i class="bi bi-chat-right-text small-box-icon" aria-hidden="true"></i>
+                </div>
+              </div>
+              <div class="col-lg-2 col-6">
+                <div class="small-box metric-box">
+                  <div class="inner">
+                    <h3 id="metricModels">—</h3>
+                    <p>Models</p>
+                  </div>
+                  <i class="bi bi-cpu small-box-icon" aria-hidden="true"></i>
+                </div>
+              </div>
+              <div class="col-lg-2 col-6">
+                <div class="small-box metric-box">
+                  <div class="inner">
+                    <h3 id="metricUptime">—</h3>
+                    <p>Uptime</p>
+                  </div>
+                  <i class="bi bi-clock small-box-icon" aria-hidden="true"></i>
+                </div>
+              </div>
+              <div class="col-lg-2 col-6">
+                <div class="small-box metric-box">
+                  <div class="inner">
+                    <h3 id="metricAgents">—</h3>
+                    <p>Agent Roles</p>
+                  </div>
+                  <i class="bi bi-robot small-box-icon" aria-hidden="true"></i>
+                </div>
+              </div>
+              <div class="col-lg-2 col-6">
+                <div class="small-box metric-box">
+                  <div class="inner">
+                    <h3 id="metricSkills">—</h3>
+                    <p>Skills</p>
+                  </div>
+                  <i class="bi bi-plug small-box-icon" aria-hidden="true"></i>
+                </div>
+              </div>
+            </div>
+            <!-- /.row -->
+
+            <div class="row g-4">
+              <!-- System status -->
+              <div class="col-lg-4 col-md-6">
+                <div class="card h-100">
+                  <div class="card-header border-0">
+                    <h5 class="card-title text-light mb-0">System status</h5>
+                  </div>
+                  <div class="card-body" id="reportSystem">
+                    <p class="text-muted small">Connect to load system status.</p>
+                  </div>
+                </div>
+              </div>
+              <!-- Hardware & resources -->
+              <div class="col-lg-4 col-md-6">
+                <div class="card h-100">
+                  <div class="card-header border-0">
+                    <h5 class="card-title text-light mb-0">Hardware &amp; resources</h5>
+                  </div>
+                  <div class="card-body" id="reportHardware">
+                    <p class="text-muted small">Connect to load hardware report.</p>
+                  </div>
+                </div>
+              </div>
+              <!-- Providers -->
+              <div class="col-lg-4 col-md-6">
+                <div class="card h-100">
+                  <div class="card-header border-0">
+                    <h5 class="card-title text-light mb-0">Providers</h5>
+                  </div>
+                  <div class="card-body" id="reportProviders">
+                    <p class="text-muted small">Connect to load provider report.</p>
+                  </div>
+                </div>
+              </div>
+              <!-- Model catalog -->
+              <div class="col-lg-6">
+                <div class="card h-100">
+                  <div class="card-header border-0">
+                    <h5 class="card-title text-light mb-0">Model catalog</h5>
+                  </div>
+                  <div class="card-body" id="reportModels">
+                    <p class="text-muted small">Connect to load model catalog.</p>
+                  </div>
+                </div>
+              </div>
+              <!-- Sessions -->
+              <div class="col-lg-6">
+                <div class="card h-100">
+                  <div class="card-header border-0">
+                    <h5 class="card-title text-light mb-0">Sessions</h5>
+                  </div>
+                  <div class="card-body" id="reportSessions">
+                    <p class="text-muted small">Connect to load sessions.</p>
+                  </div>
+                </div>
+              </div>
+              <!-- Runtime configuration -->
+              <div class="col-lg-6">
+                <div class="card h-100">
+                  <div class="card-header border-0">
+                    <h5 class="card-title text-light mb-0">Runtime configuration</h5>
+                  </div>
+                  <div class="card-body" id="reportConfig">
+                    <p class="text-muted small">Connect to load configuration.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <!-- /.row -->
           </div>
         </section>
 
