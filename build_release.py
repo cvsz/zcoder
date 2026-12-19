@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """Cross-platform build and release script for ZCoder."""
 
-import os
-import sys
-import json
-import subprocess
-import platform
 import datetime
+import json
+import platform
+import subprocess
+import sys
 from pathlib import Path
 
 REPO_DIR = Path("/home/cvsz/zcoder")
@@ -20,27 +19,27 @@ def get_platform() -> str:
     system = platform.system().lower()
     machine = platform.machine().lower()
 
-    if system == 'windows':
-        return 'windows'
-    elif system == 'darwin':
-        return 'macos'
-    elif system == 'linux':
-        if 'arm' in machine:
-            return 'linux_arm'
-        return 'linux'
-    return 'unknown'
+    if system == "windows":
+        return "windows"
+    elif system == "darwin":
+        return "macos"
+    elif system == "linux":
+        if "arm" in machine:
+            return "linux_arm"
+        return "linux"
+    return "unknown"
 
 
 def is_windows() -> bool:
-    return get_platform() == 'windows'
+    return get_platform() == "windows"
 
 
 def is_macos() -> bool:
-    return get_platform() == 'macos'
+    return get_platform() == "macos"
 
 
 def is_linux() -> bool:
-    return get_platform().startswith('linux')
+    return get_platform().startswith("linux")
 
 
 def run_cmd(cmd: list, cwd: Path = REPO_DIR) -> tuple:
@@ -87,11 +86,16 @@ def build_wheel() -> bool:
                 f.unlink()
 
     # Build wheel
-    success, output = run_cmd([
-        sys.executable, "-m", "build",
-        "--wheel",
-        "--outdir", str(DIST_DIR),
-    ])
+    success, output = run_cmd(
+        [
+            sys.executable,
+            "-m",
+            "build",
+            "--wheel",
+            "--outdir",
+            str(DIST_DIR),
+        ]
+    )
 
     if success:
         print("Wheel build successful")
@@ -121,11 +125,16 @@ def build_sdist() -> bool:
                 f.unlink()
 
     # Build sdist using pyproject.toml
-    success, output = run_cmd([
-        sys.executable, "-m", "build",
-        "--sdist",
-        "--outdir", str(DIST_DIR),
-    ])
+    success, output = run_cmd(
+        [
+            sys.executable,
+            "-m",
+            "build",
+            "--sdist",
+            "--outdir",
+            str(DIST_DIR),
+        ]
+    )
 
     if success:
         print("Source distribution build successful")
@@ -153,9 +162,10 @@ def create_checksums() -> bool:
         if f.is_file():
             try:
                 import hashlib
+
                 sha256 = hashlib.sha256()
-                with open(f, 'rb') as fh:
-                    for chunk in iter(lambda: fh.read(8192), b''):
+                with open(f, "rb") as fh:
+                    for chunk in iter(lambda: fh.read(8192), b""):
                         sha256.update(chunk)
                 checksums[f.name] = sha256.hexdigest()
                 print(f"   {f.name}: {sha256.hexdigest()[:16]}...")
@@ -165,7 +175,7 @@ def create_checksums() -> bool:
     # Write checksums file
     checksums_path = DIST_DIR / "CHECKSUMS.json"
     try:
-        with open(checksums_path, 'w') as f:
+        with open(checksums_path, "w") as f:
             json.dump(checksums, f, indent=2)
         print(f"Checksums written to {checksums_path.name}")
         return True

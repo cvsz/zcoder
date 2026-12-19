@@ -37,11 +37,11 @@ class ZCoderError(Exception):
     def to_dict(self) -> dict:
         """Convert exception to dict, redacting any secrets in details."""
         import re as _re
-        
+
         def _redact(s: str) -> str:
             """Redact sk- API key patterns from a string."""
             return _re.sub(r"sk-[a-zA-Z0-9-]{20,}", "[REDACTED]", s) if isinstance(s, str) else s
-        
+
         safe_details = {}
         if self.details:
             for key, value in self.details.items():
@@ -60,6 +60,7 @@ class ZCoderError(Exception):
         base = super().__str__()
         # Remove any potential secret patterns from the string representation
         import re as _re
+
         safe = _re.sub(r"sk-[a-zA-Z0-9-]{20,}", "[REDACTED]", base) if base else base
         return safe
 

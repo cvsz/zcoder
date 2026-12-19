@@ -376,9 +376,9 @@ def redact_secret(value: str) -> str:
     # Replace secret assignments
     redacted = _re.sub(r"secret\s*=\s*['\"][^'\"]{4,}", "secret=[REDACTED]", redacted)
     # Replace token assignments
-    redacted = _re.sub(r'(?i)token\s*=\s*["\'][^"\']{4,}', 'token=[REDACTED]', redacted)
+    redacted = _re.sub(r'(?i)token\s*=\s*["\'][^"\']{4,}', "token=[REDACTED]", redacted)
     # Replace API key assignments
-    redacted = _re.sub(r'(?i)api_key\s*=\s*["\'][^"\']{4,}', 'api_key=[REDACTED]', redacted)
+    redacted = _re.sub(r'(?i)api_key\s*=\s*["\'][^"\']{4,}', "api_key=[REDACTED]", redacted)
     return redacted
 
 

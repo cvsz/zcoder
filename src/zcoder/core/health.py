@@ -85,7 +85,11 @@ def _check_disk_space() -> CheckResult:
         total, used, free = shutil.disk_usage("/")
         min_free = 1024 * 1024  # 1 GB minimum
         ok = free >= min_free
-        detail = f"Free: {free // (1024**3):.2f} GB" if ok else f"Free: {free // (1024**3):.2f} GB (minimum {min_free // (1024**3)} GB required)"
+        detail = (
+            f"Free: {free // (1024**3):.2f} GB"
+            if ok
+            else f"Free: {free // (1024**3):.2f} GB (minimum {min_free // (1024**3)} GB required)"
+        )
         return CheckResult("disk_space", ok, detail)
     except Exception as e:
         return CheckResult("disk_space", False, str(e))
@@ -104,14 +108,18 @@ def _check_memory_availability() -> CheckResult:
                 mem_total_kb = int(line.split()[1])
             elif line.startswith("MemAvailable:"):
                 mem_available_kb = int(line.split()[1])
-        
+
         if mem_total_kb is None or mem_available_kb is None:
             return CheckResult("memory_availability", False, "Could not read memory info")
-        
-        available_gb = mem_available_kb / (1024 ** 2)
+
+        available_gb = mem_available_kb / (1024**2)
         min_gb = 4.0  # minimum 4GB available for model ops
         ok = available_gb >= min_gb
-        detail = f"Available: {available_gb:.2f} GB (minimum {min_gb} GB required)" if ok else f"Available: {available_gb:.2f} GB (minimum {min_gb} GB required)"
+        detail = (
+            f"Available: {available_gb:.2f} GB (minimum {min_gb} GB required)"
+            if ok
+            else f"Available: {available_gb:.2f} GB (minimum {min_gb} GB required)"
+        )
         return CheckResult("memory_availability", ok, detail)
     except FileNotFoundError:
         # Not Linux, skip detailed check
