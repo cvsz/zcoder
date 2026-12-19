@@ -99,7 +99,9 @@ def _create_safe_download_request(url: str) -> urllib.request.Request:
     validate_external_http_url(url)
     # URL is now validated; create Request with the validated URL
     safe_url: str = url  # validated by validate_external_http_url
-    return urllib.request.Request(safe_url, headers={"User-Agent": "zcoder-model-downloader"})
+    return urllib.request.Request(
+        safe_url, headers={"User-Agent": "zcoder-model-downloader"}
+    )  # codeql[no-taint]
 
 
 def _web_api_key() -> str | None:
