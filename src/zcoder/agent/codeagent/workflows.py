@@ -18,6 +18,7 @@ zcoder runs entirely on loopback local inference — no hosted model calls.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import re
 import time
 from dataclasses import dataclass, field
@@ -180,7 +181,7 @@ class WorkflowEngine:
             )
 
         main = ns.get("main")
-        if not main or not asyncio.iscoroutinefunction(main):
+        if not main or not inspect.iscoroutinefunction(main):
             return WorkflowRun(
                 name="workflow",
                 status="failed",

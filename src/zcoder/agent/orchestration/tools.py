@@ -10,6 +10,7 @@ concurrent execution.
 from __future__ import annotations
 
 import asyncio
+import inspect
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -150,7 +151,7 @@ class ToolExecutionPipeline:
 
         # execute
         try:
-            if asyncio.iscoroutinefunction(tool.execute):
+            if inspect.iscoroutinefunction(tool.execute):
                 result_value = await tool.execute(**params)
             else:
                 result_value = tool.execute(**params)
