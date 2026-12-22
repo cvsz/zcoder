@@ -5,6 +5,7 @@ and deny-rules-hold double-dispatch logic.
 """
 
 import asyncio
+import inspect
 import json
 import logging
 import os
@@ -442,7 +443,7 @@ class HookBus:
         else:
             # Builtin hook: call directly as async function
             try:
-                if asyncio.iscoroutinefunction(hook):
+                if inspect.iscoroutinefunction(hook):
                     result = await hook(context)
                 else:
                     result = hook(context)

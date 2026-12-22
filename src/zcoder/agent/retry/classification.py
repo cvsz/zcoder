@@ -8,6 +8,7 @@ into retryable, non-retryable, and conditionally retryable categories.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import re
 import time
 from collections.abc import Callable
@@ -354,7 +355,7 @@ def classified_retry(
                     engine.record_failure()
                     time.sleep(decision.delay)
 
-        if asyncio.iscoroutinefunction(func):
+        if inspect.iscoroutinefunction(func):
             return async_wrapper
         return sync_wrapper
 

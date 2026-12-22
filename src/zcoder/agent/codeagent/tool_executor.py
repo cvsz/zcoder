@@ -15,6 +15,7 @@ Provides a complete tool execution system with:
 from __future__ import annotations
 
 import asyncio
+import inspect
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
@@ -424,7 +425,7 @@ class DefaultToolExecutor(ToolExecutor):
                 )
 
                 try:
-                    if asyncio.iscoroutinefunction(tool.execute):
+                    if inspect.iscoroutinefunction(tool.execute):
                         value = await tool.execute(call.arguments, exec_ctx)
                     else:
                         value = tool.execute(call.arguments, exec_ctx)
