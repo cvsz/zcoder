@@ -76,6 +76,7 @@ supabase-installer.zip
 
 # Windows metadata files
 *Zone.Identifier
+nul
 
 # Supabase installer directory
 deploy/supabase/

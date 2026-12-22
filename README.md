@@ -14,7 +14,7 @@
 
 ![ZCoder Social Preview](https://repository-images.githubusercontent.com/1298675090/168568c9-a175-4d82-9733-955d6d7bf7b4)
 
-**เวอร์ชันปัจจุบัน:** `1.60.0`  
+**เวอร์ชันปัจจุบัน:** `1.60.9`  
 **สถานะ:** **Production-Grade Ready** — ได้รับการตรวจสอบอย่างลึกซึ้ง (Deep Audit) และผ่านการรีวิวแบบ multi-account governance แล้ว
 
 ---
