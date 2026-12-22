@@ -9,6 +9,7 @@ web_search tool (max 10 queries per request, rate-limited), web_fetch tool
 from __future__ import annotations
 
 import asyncio
+import inspect
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -101,7 +102,7 @@ class WebRuntime:
             raise ValueError(f"unknown search provider: {name}")
         await self._search_limiters[name].acquire()
         prov = providers[name]
-        if asyncio.iscoroutinefunction(prov.search):
+        if inspect.iscoroutinefunction(prov.search):
             return await prov.search(query, **kwargs)
         return prov.search(query, **kwargs)
 
@@ -114,7 +115,7 @@ class WebRuntime:
         if name not in providers:
             raise ValueError(f"unknown fetch provider: {name}")
         prov = providers[name]
-        if asyncio.iscoroutinefunction(prov.fetch):
+        if inspect.iscoroutinefunction(prov.fetch):
             return await prov.fetch(url, **kwargs)
         return prov.fetch(url, **kwargs)
 

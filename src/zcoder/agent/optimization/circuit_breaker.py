@@ -6,8 +6,8 @@ against cascading failures in tool execution.
 
 from __future__ import annotations
 
-import asyncio
 import enum
+import inspect
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -185,7 +185,7 @@ class CircuitBreaker:
             raise CircuitBreakerOpenError(self.name)
 
         try:
-            if asyncio.iscoroutinefunction(func):
+            if inspect.iscoroutinefunction(func):
                 result = await func(*args, **kwargs)
             else:
                 result = func(*args, **kwargs)
