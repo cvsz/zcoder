@@ -47,6 +47,16 @@ scripts\build.bat --dist-dir "D:\Releases\ZCoder" --work-dir "D:\Build\ZCoder" -
 
 The result is `zcoder.exe` under the selected distribution directory.
 
+### Windows 11 single-file setup installer
+
+`zcoder.exe` is a standalone executable, not an installer. To distribute ZCoder on Windows 11 as a setup program (Program Files install, Start Menu shortcuts, Add/Remove Programs entry), build the NSIS installer described in [WINDOWS-INSTALLER.md](./WINDOWS-INSTALLER.md):
+
+```bat
+pwsh -File scripts/build-installer.ps1
+```
+
+Output: `dist\zcoder-setup-<version>.exe`, a single-file `setup.exe` for Windows 11. The installer must be built on Windows 11; it cannot be cross-compiled from Linux/macOS or from WSL.
+
 ### Safe output behavior
 
 - Existing output files are preserved unless `--force` is explicitly supplied.

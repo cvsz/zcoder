@@ -2,7 +2,7 @@
 	help-install help-test help-build help-run help-api help-worker help-service help-web help-docker help-opencode help-maintenance \
 	setup install install-dev install-all \
 	test test-unit test-integration test-e2e test-cov lint format typecheck security check \
-	standalone standalone-force build-desktop build-desktop-force build-install cert-generate sign verify full-build full-build-desktop \
+	standalone standalone-force build-desktop build-desktop-force build-install build-installer build-installer-force cert-generate sign verify full-build full-build-desktop full-build-installer \
 	run gui tui health \
 	api start-api stop-api restart-api status-api logs-api \
 	worker start-worker stop-worker restart-worker status-worker logs-worker \
@@ -185,6 +185,13 @@ help-build:
 	@echo ""
 	@echo "  \033[1;33mfull-build-desktop\033[0m Complete pipeline: check -> build desktop GUI -> sign"
 	@echo "                        Usage: make full-build-desktop"
+	@echo ""
+	@echo "  \033[1;33mbuild-installer\033[0m      Build the Windows 11 single-file setup installer (NSIS)"
+	@echo "                        Usage: make build-installer   (Windows 11 only)"
+	@echo "  \033[1;33mbuild-installer-force\033[0m Force rebuild the Windows 11 installer"
+	@echo "                        Usage: make build-installer-force   (Windows 11 only)"
+	@echo "  \033[1;33mfull-build-installer\033[0m Complete pipeline: check -> standalone build -> installer"
+	@echo "                        Usage: make full-build-installer   (Windows 11 only)"
 	@echo ""
 	@echo "Examples:"
 	@echo "  make full-build         # Production CLI build with signing"
@@ -591,6 +598,20 @@ full-build-desktop: check build-desktop-force
 	else \
 		echo "Built platform executable: $$(ls $(DIST_DIR)/zcoder-desktop* 2>/dev/null)"; \
 	fi
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Windows 11 Installer (NSIS single-file setup.exe)
+# ──────────────────────────────────────────────────────────────────────────────
+# NOTE: The Windows installer must be built on Windows 11 (Windows Python +
+# PyInstaller + NSIS/makensis). It cannot be cross-built from Linux/macOS.
+build-installer:
+	@case "$$(uname -s)" in WindowsNT|MINGW*|MSYS*|CYGWIN*) pwsh -File scripts/build-installer.ps1 ;; *) echo "Windows build host required" >&2; exit 1 ;; esac
+
+build-installer-force:
+	@case "$$(uname -s)" in WindowsNT|MINGW*|MSYS*|CYGWIN*) pwsh -File scripts/build-installer.ps1 -Force ;; *) echo "Windows build host required" >&2; exit 1 ;; esac
+
+full-build-installer: check build-installer-force
+	@echo "==> Windows installer built; validate in a clean Windows VM before release."
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Execution & Runtime (CLI / GUI / TUI / Health)
