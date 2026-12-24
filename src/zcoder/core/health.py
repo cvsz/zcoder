@@ -5,9 +5,11 @@ from __future__ import annotations
 import os
 import shutil
 import sys
+import tempfile
 import time
 import urllib.parse
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from zcoder.config.settings import CONFIG_PATH
 
@@ -61,12 +63,13 @@ def _check_model_config() -> CheckResult:
 
 def _check_config_writable() -> CheckResult:
     try:
-        directory = os.path.dirname(CONFIG_PATH) or "."
-        os.makedirs(directory, exist_ok=True)
-        probe = os.path.join(directory, ".zcoder_health_probe")
-        with open(probe, "w") as f:
-            f.write("ok")
-        os.remove(probe)
+        directory = Path(CONFIG_PATH).expanduser().absolute().parent
+        directory.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=directory, prefix=".zcoder_health_probe-"
+        ) as probe:
+            probe.write("ok")
+            probe.flush()
         return CheckResult("config_dir_writable", True)
     except Exception as e:
         return CheckResult("config_dir_writable", False, str(e))
@@ -82,14 +85,18 @@ def _check_python_version() -> CheckResult:
 def _check_disk_space() -> CheckResult:
     """Check that there's sufficient disk space for operations."""
     try:
-        total, used, free = shutil.disk_usage("/")
-        min_free = 1024 * 1024  # 1 GB minimum
+        directory = Path(CONFIG_PATH).expanduser().absolute().parent
+        # Readiness concerns the volume where config writes will occur. If the
+        # directory has not been created yet, inspect its nearest existing parent.
+        while not directory.exists() and directory != directory.parent:
+            directory = directory.parent
+        free = shutil.disk_usage(directory).free
+        gibibyte = 1024**3
+        min_free = gibibyte
         ok = free >= min_free
-        detail = (
-            f"Free: {free // (1024**3):.2f} GB"
-            if ok
-            else f"Free: {free // (1024**3):.2f} GB (minimum {min_free // (1024**3)} GB required)"
-        )
+        detail = f"Free: {free / gibibyte:.2f} GiB"
+        if not ok:
+            detail += " (minimum 1 GiB required)"
         return CheckResult("disk_space", ok, detail)
     except Exception as e:
         return CheckResult("disk_space", False, str(e))
