@@ -35,7 +35,9 @@ class LeaseClaimingEngineeringStore(Protocol):
 
 
 class LeaseRenewingEngineeringStore(Protocol):
-    def renew_task_lease(self, task_id: str, claimed_by: str, lease_seconds: float) -> bool:
+    def renew_task_lease(
+        self, task_id: str, claimed_by: str, lease_seconds: float, *, claim_generation: int
+    ) -> bool:
         pass
 
 
@@ -97,59 +99,64 @@ class EngineeringWorker:
         if self._store_supports_lease_renewal and self._store_supports_lease_claim:
             heartbeat = Thread(
                 target=self._renew_lease,
-                args=(task.id, heartbeat_stop, ownership_lost),
+                args=(task.id, task.claim_generation, heartbeat_stop, ownership_lost),
                 name=f"lease-heartbeat-{task.id}",
                 daemon=True,
             )
             heartbeat.start()
         try:
-            result = self.handler(task)
-        except Exception as exc:
-            self._stop_heartbeat(heartbeat_stop, heartbeat)
+            try:
+                result = self.handler(task)
+            except Exception as exc:
+                if ownership_lost.is_set():
+                    logger.warning(
+                        "Worker %s lost lease for task %s; ignoring stale failure", self.worker_id, task.id
+                    )
+                    return True
+                # Fail-closed: record the failure, never crash the drain loop.
+                logger.exception("Handler failed for task %s: %s", task.id, exc)
+                attempt.status = "FAILED"
+                attempt.completed_at = time.time()
+                task.status = TaskStatus.FAILED
+                task.metadata["error"] = "Task execution failed"
+                if self._store_supports_fenced_finalization:
+                    self._finalize_claimed_task(task, attempt)
+                else:
+                    self.store.create_attempt(attempt)
+                    self.store.save_task(task)
+                return True
+
             if ownership_lost.is_set():
                 logger.warning(
-                    "Worker %s lost lease for task %s; ignoring stale failure", self.worker_id, task.id
+                    "Worker %s lost lease for task %s; ignoring stale result", self.worker_id, task.id
                 )
                 return True
-            # Fail-closed: record the failure, never crash the drain loop.
-            logger.exception("Handler failed for task %s: %s", task.id, exc)
-            attempt.status = "FAILED"
+
+            attempt.status = "SUCCEEDED"
             attempt.completed_at = time.time()
-            task.status = TaskStatus.FAILED
-            task.metadata["error"] = "Task execution failed"
+            checkpoint = Checkpoint(
+                task_id=task.id,
+                attempt_id=attempt.id,
+                sequence=1,
+                phase="execute",
+                state_snapshot={"result": result},
+            )
+            if isinstance(result, dict):
+                task.metadata.update(result)
+            else:
+                task.metadata["result"] = result
+            task.status = TaskStatus.SUCCEEDED
             if self._store_supports_fenced_finalization:
-                self._finalize_claimed_task(task, attempt)
+                self._finalize_claimed_task(task, attempt, checkpoint)
             else:
                 self.store.create_attempt(attempt)
+                self.store.save_checkpoint(checkpoint)
                 self.store.save_task(task)
             return True
-
-        self._stop_heartbeat(heartbeat_stop, heartbeat)
-        if ownership_lost.is_set():
-            logger.warning("Worker %s lost lease for task %s; ignoring stale result", self.worker_id, task.id)
-            return True
-
-        attempt.status = "SUCCEEDED"
-        attempt.completed_at = time.time()
-        checkpoint = Checkpoint(
-            task_id=task.id,
-            attempt_id=attempt.id,
-            sequence=1,
-            phase="execute",
-            state_snapshot={"result": result},
-        )
-        if isinstance(result, dict):
-            task.metadata.update(result)
-        else:
-            task.metadata["result"] = result
-        task.status = TaskStatus.SUCCEEDED
-        if self._store_supports_fenced_finalization:
-            self._finalize_claimed_task(task, attempt, checkpoint)
-        else:
-            self.store.create_attempt(attempt)
-            self.store.save_checkpoint(checkpoint)
-            self.store.save_task(task)
-        return True
+        finally:
+            # Keep renewing while the result and its atomic fenced completion
+            # are being persisted; stopping sooner creates a needless lease gap.
+            self._stop_heartbeat(heartbeat_stop, heartbeat)
 
     def _finalize_claimed_task(
         self,
@@ -166,12 +173,14 @@ class EngineeringWorker:
             )
         return persisted
 
-    def _renew_lease(self, task_id: str, stop: Event, ownership_lost: Event) -> None:
+    def _renew_lease(self, task_id: str, claim_generation: int, stop: Event, ownership_lost: Event) -> None:
         interval = max(0.01, min(30.0, self.lease_seconds / 3.0))
         store = cast(LeaseRenewingEngineeringStore, self.store)
         while not stop.wait(interval):
             try:
-                if not store.renew_task_lease(task_id, self.worker_id, self.lease_seconds):
+                if not store.renew_task_lease(
+                    task_id, self.worker_id, self.lease_seconds, claim_generation=claim_generation
+                ):
                     ownership_lost.set()
                     return
             except Exception:
