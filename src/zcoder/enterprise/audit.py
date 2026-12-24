@@ -6,10 +6,11 @@ search capabilities, and integration with the compliance system.
 
 from __future__ import annotations
 
-import fcntl
 import json
 import logging
 import os
+import stat
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -116,14 +117,66 @@ class AuditLogger:
     def _append_event(self, event: AuditEvent) -> None:
         """Append an event to the audit log file."""
         with self._lock:
-            with open(self._log_file, "a", encoding="utf-8") as f:
-                # Use file lock for consistency
-                fcntl.flock(f, fcntl.LOCK_EX)
-                try:
+            if sys.platform == "win32":
+                self._append_event_windows(event)
+            else:
+                import fcntl
+
+                with open(self._log_file, "a", encoding="utf-8") as f:
+                    # Preserve the original POSIX lock on the audit data file.
+                    fcntl.flock(f, fcntl.LOCK_EX)
+                    try:
+                        f.write(json.dumps(event.to_dict()) + "\n")
+                        f.flush()
+                    finally:
+                        fcntl.flock(f, fcntl.LOCK_UN)
+
+    def _append_event_windows(self, event: AuditEvent) -> None:
+        """Serialize Windows writers without byte-locking the audit data itself."""
+        if sys.platform != "win32":
+            raise RuntimeError("Windows audit locking requires Windows")
+        import msvcrt
+
+        lock_path = self._log_file + ".lock"
+        try:
+            existing = os.lstat(lock_path)
+        except FileNotFoundError:
+            existing = None
+        if existing is not None and (
+            not stat.S_ISREG(existing.st_mode)
+            or existing.st_nlink != 1
+            or existing.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        ):
+            raise OSError("Audit lock must be a regular non-reparse file")
+
+        # A stable sidecar in the same directory coordinates all Windows
+        # writers. Lock byte zero (which may be beyond EOF) without writing
+        # or truncating it. Never delete the lock file while writers may exist.
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_BINARY, 0o600)
+        try:
+            opened = os.fstat(fd)
+            named = os.lstat(lock_path)
+            if (
+                not stat.S_ISREG(opened.st_mode)
+                or opened.st_nlink != 1
+                or not stat.S_ISREG(named.st_mode)
+                or named.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                or not os.path.samestat(opened, named)
+            ):
+                raise OSError("Audit lock changed while opening")
+            os.lseek(fd, 0, os.SEEK_SET)
+            # LK_LOCK retries contention for up to ten attempts and raises
+            # OSError on failure. Do not append unless we own the lock.
+            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            try:
+                with open(self._log_file, "a", encoding="utf-8") as f:
                     f.write(json.dumps(event.to_dict()) + "\n")
                     f.flush()
-                finally:
-                    fcntl.flock(f, fcntl.LOCK_UN)
+            finally:
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        finally:
+            os.close(fd)
 
     def log_event(
         self,
