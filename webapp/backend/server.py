@@ -815,6 +815,7 @@ class ModelDownloadRequest(BaseModel):
 @app.post("/api/models/download")
 def download_model(req: ModelDownloadRequest, request: Request):
     """Download a GGUF model file from a URL into models_dir."""
+    _require_auth(request)
     from zcoder.core.outbound_security import safe_external_urlopen
 
     # Use provided URL; source_id is reserved for future config-based lookup
