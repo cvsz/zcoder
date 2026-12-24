@@ -1,6 +1,9 @@
-name: Automated Audit + Review + Approve (policedbc)
+name: Automated PR Audit (read-only)
 
 on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -8,96 +11,96 @@ on:
         required: true
         type: string
       sha:
-        description: 'Immutable SHA to audit (overrides PR head)'
+        description: 'Expected immutable PR head SHA (optional)'
         required: false
         type: string
 
 concurrency:
-  group: auto-audit-${{ github.workflow }}-${{ github.ref }}
+  group: read-only-audit-${{ github.event.pull_request.number || inputs.pr_number }}
   cancel-in-progress: true
 
 permissions:
   contents: read
-  pull-requests: write
-  issues: write
+  pull-requests: read
 
 jobs:
-  validate-secrets:
-    name: Validate required secrets
+  audit:
+    name: Audit exact pull request head
     runs-on: ubuntu-latest
-    outputs:
-      all-present: ${{ steps.check.outputs.all-present }}
+    timeout-minutes: 10
     steps:
-      - name: Check required secrets
-        id: check
+      - name: Resolve current PR head
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || inputs.sha }}
+        shell: bash
         run: |
-          [ -z "${{ secrets.POLIEDBC_PAT }}" ] && { echo "::error::POLIEDBC_PAT secret is not set."; echo "all-present=false" >> "$GITHUB_OUTPUT"; exit 1; }
-          echo "all-present=true" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo '::error::PR number must be a positive integer.'
+            exit 1
+          fi
+          PR_JSON="$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER")"
+          HEAD_SHA="$(jq -er 'select(.state == "open") | .head.sha' <<< "$PR_JSON")"
+          if [[ ! "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::Unexpected PR head SHA.'
+            exit 1
+          fi
+          if [[ -n "$EXPECTED_SHA" && "$HEAD_SHA" != "$EXPECTED_SHA" ]]; then
+            echo '::error::PR head changed; re-run for the current candidate.'
+            exit 1
+          fi
+          echo "sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
-  audit-and-review:
-    name: Audit, Review & Report (policedbc)
-    needs: validate-secrets
-    if: needs.validate-secrets.outputs.all-present == 'true'
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout base branch (read-only, no credentials)
+      - name: Checkout exact PR head without credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
+          ref: ${{ steps.resolve.outputs.sha }}
           persist-credentials: false
-          ref: ${{ github.event.inputs.sha || format('refs/pull/{0}/merge', github.event.inputs.pr_number) }}
+          fetch-depth: 1
 
-      - name: Configure git identity (local only, no signing)
-        run: |
-          git config user.name "cvsz"
-          git config user.email "cvsz@seaza.com"
-          git config commit.gpgsign false
-
-      - name: Run repository validation audit (read-only, no secrets)
-        id: audit
-        run: |
-          echo "=== Running validate_repo.py ==="
-          if ! python3 scripts/validate_repo.py; then
-            echo "AUDIT_RESULT=FAILED" >> "$GITHUB_ENV"
-            echo "::error::Repository validation failed."
-            exit 1
-          fi
-
-          echo "=== Checking for tracked secret-bearing files ==="
-          if git ls-files | grep -E '(^|/)(\\.env$|id_rsa|id_ed25519|.*\\.pem|.*\\.key)$' | grep -v '^\\.env\\.example$'; then
-            echo "AUDIT_RESULT=FAILED" >> "$GITHUB_ENV"
-            echo "::error::Potential secret-bearing file is tracked."
-            exit 1
-          fi
-
-          echo "=== Validating GitHub workflow YAML ==="
-          if ! ruby -e 'require "yaml"; Dir.glob(".github/**/*.{yml,yaml}").each { |f| YAML.load_file(f); puts "ok #{f}" }'; then
-            echo "AUDIT_RESULT=FAILED" >> "$GITHUB_ENV"
-            echo "::error::Invalid GitHub Actions YAML detected."
-            exit 1
-          fi
-
-          echo "AUDIT_RESULT=PASSED" >> "$GITHUB_ENV"
-          echo "=== Audit complete: PASSED ==="
-
-      - name: Post audit review comment (policedbc)
-        run: |
-          chmod +x .github/scripts/post-review-comment.sh
-          .github/scripts/post-review-comment.sh \
-            "${{ github.event.inputs.pr_number }}" \
-            "${{ env.AUDIT_RESULT }}" \
-            "0" \
-            "${{ github.repository }}"
+      - name: Inspect repository metadata without executing PR scripts
         env:
-          GH_TOKEN: ${{ secrets.POLIEDBC_PAT }}
-
-      - name: Request changes if audit failed or security issues found
-        if: env.AUDIT_RESULT != 'PASSED'
+          EXPECTED_SHA: ${{ steps.resolve.outputs.sha }}
+        shell: bash
         run: |
-          gh pr review ${{ github.event.inputs.pr_number }} \
-            --request-changes \
-            --body "Audit failed. Fix the errors above before review." \
-            --repo ${{ github.repository }}
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_SHA" ]]
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import PurePosixPath
+
+          tracked = subprocess.check_output(["git", "ls-files", "-z"]).decode("utf-8", errors="surrogateescape").split("\0")
+          files = {name for name in tracked if name}
+          required = {".gitignore", "AGENTS.md", "README.md", "pyproject.toml", "uv.lock"}
+          missing = required - files
+          key_count = 0
+          for name in files:
+              base = PurePosixPath(name).name
+              if base in {".env", "id_rsa", "id_ed25519"} or base.endswith((".pem", ".key")):
+                  key_count += 1
+          if missing or key_count:
+              print(f"Repository metadata audit failed: {len(missing)} required files missing, {key_count} potential secret-bearing paths.")
+              raise SystemExit(1)
+          print(f"Repository metadata audit passed ({len(files)} tracked files).")
+          PY
+
+      - name: Record audit outcome without approving or requesting changes
+        if: always()
         env:
-          GH_TOKEN: ${{ secrets.POLIEDBC_PAT }}
+          AUDIT_STATUS: ${{ job.status }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          HEAD_SHA: ${{ steps.resolve.outputs.sha }}
+        shell: bash
+        run: |
+          {
+            echo '## Automated PR audit (read-only)'
+            echo "PR: $PR_NUMBER"
+            echo "Audited head: ${HEAD_SHA:-unresolved}"
+            echo "Job status: $AUDIT_STATUS"
+            echo 'This is a repository metadata audit, not independent review or production qualification. The dedicated security workflow runs actionlint.'
+            echo 'No approval, change request, merge, deployment, or privileged PR script execution was performed.'
+          } >> "$GITHUB_STEP_SUMMARY"

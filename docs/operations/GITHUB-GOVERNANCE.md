@@ -54,6 +54,10 @@ The local release gate ignores hosted evidence while the worktree is dirty. Host
 
 Temporary repair workflows that rewrite source and push commits are not part of the persistent production workflow set. Once their bounded remediation purpose is complete, remove them rather than leaving a dormant write-capable automation surface in the repository.
 
+## Automated PR reports and review boundaries
+
+`auto-fix-open-prs.yml` is a scheduled/read-only PR hygiene report. It does not apply fixes or require signing keys or a reviewer token. `automated-audit-review-approve.yml` audits the current exact PR head on PR events or manual dispatch, using read-only repository access and a built-in metadata check, without executing PR-authored scripts. Workflow syntax remains covered by the dedicated actionlint security job. It deliberately creates a job summary only. Automated audit success is not independent review. Do not attach a privileged reviewer credential to an untrusted PR checkout or use a service-account approval to replace the designated independent reviewer. Once independent review and exact-head required checks pass, ordinary protected merge and post-merge verification may be orchestrated separately.
+
 ## CI repair orchestration
 
 `GitHubOrchestrator.execute_ci_repair_loop()` reports success only when the provider returns completed successful checks for the observed pull-request head. Failed checks require an explicitly configured repair handler; after it reports a repair, the orchestrator reloads the pull request and verifies that its head SHA changed before checking the new revision. Missing or pending checks, missing repair configuration, handler failure, an unchanged head, or unsuccessful checks fail closed. The orchestration layer does not create synthetic commits or CI results.
