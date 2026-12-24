@@ -27,6 +27,10 @@ Output is `dist/zcoder-setup-<version>.exe` or `dist/zcoder-desktop-setup-<versi
 
 On Windows or Linux with NSIS installed, run `python scripts/check_windows_installer.py` (or pass `--makensis PATH`). This checks both setup definitions with a deliberately inert payload and treats compiler warnings as errors. It never runs either setup file; it is not a substitute for a real Windows binary or clean VM tests.
 
+## Hosted Windows development CI
+
+The `Windows Installer Development CI` workflow runs on relevant pull requests and can be dispatched after merge. A Linux staging job archives an explicit allowlist of tracked package/build inputs from the tested checkout, avoiding reserved Windows filenames and case-colliding documentation paths. A disposable Windows runner verifies the archive digest, provisions pinned NSIS, runs the compile-only checker, builds an unsigned setup, and validates the CLI version/help and PE headers. The setup is not executed, signed, uploaded, or published; clean-VM installation tests, production Authenticode and runtime qualification are separate gates.
+
 ## Contents and validation
 
 - CLI defaults to `%ProgramFiles%\ZCoder`; desktop defaults to `%ProgramFiles%\ZCoder Desktop`.

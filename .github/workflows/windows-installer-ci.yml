@@ -1,0 +1,145 @@
+name: Windows Installer Development CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/windows-installer-ci.yml'
+      - 'installer/windows/**'
+      - 'scripts/**'
+      - 'spec/**'
+      - 'src/**'
+      - 'assets/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - 'requirements*.txt'
+      - 'main.py'
+      - 'README.md'
+      - 'LICENSE'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installer-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stage-source:
+    name: Stage Windows-compatible source
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Archive explicit tracked build inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The full tree has a reserved Windows name and case-colliding docs.
+          # Archive only tracked package/build inputs from this exact checkout.
+          mkdir -p "$RUNNER_TEMP/windows-source"
+          git archive --format=zip --output="$RUNNER_TEMP/windows-source/source.zip" HEAD -- \
+            pyproject.toml uv.lock README.md LICENSE main.py src scripts spec assets installer \
+            requirements.txt requirements-dev.txt .env.example
+          cd "$RUNNER_TEMP/windows-source"
+          sha256sum source.zip > source.sha256
+      - name: Transfer source to Windows runner
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-installer-ci-source
+          path: ${{ runner.temp }}/windows-source/
+          if-no-files-found: error
+          retention-days: 1
+
+  build-unsigned:
+    name: Build unsigned Windows development installer
+    needs: stage-source
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: windows-installer-ci-source
+          path: ${{ runner.temp }}/windows-source
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Verify and extract source archive
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'windows-source/source.zip'
+          $manifest = Join-Path $env:RUNNER_TEMP 'windows-source/source.sha256'
+          $expected = ((Get-Content -LiteralPath $manifest -Raw) -split '\s+')[0]
+          if ($expected -notmatch '^[0-9a-fA-F]{64}$' -or (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) {
+            throw 'Windows source archive digest mismatch'
+          }
+          $source = Join-Path $env:RUNNER_TEMP 'zcoder-windows-source'
+          Expand-Archive -LiteralPath $archive -DestinationPath $source
+          foreach ($path in @('pyproject.toml', 'src/zcoder/main.py', 'scripts/build-installer.ps1', 'installer/windows/zcoder-installer.nsi')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $source $path) -PathType Leaf)) { throw "Missing build input: $path" }
+          }
+      - name: Provision pinned NSIS on disposable runner
+        shell: pwsh
+        run: |
+          choco install nsis --version=3.12.0 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to install pinned NSIS package' }
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'
+          if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'NSIS compiler unavailable' }
+          & $compiler /VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS version check failed' }
+      - name: Compile-only installer definition regression check
+        shell: pwsh
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP 'zcoder-windows-source'
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'
+          python (Join-Path $source 'scripts/check_windows_installer.py') --makensis $compiler
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS definition regression check failed' }
+      - name: Build standalone executable and unsigned setup
+        shell: pwsh
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP 'zcoder-windows-source'
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'
+          $dist = Join-Path $env:RUNNER_TEMP 'zcoder-win-dist'
+          $work = Join-Path $env:RUNNER_TEMP 'zcoder-win-work'
+          $venv = Join-Path $env:RUNNER_TEMP 'zcoder-win-venv'
+          & (Join-Path $source 'scripts/build-installer.ps1') -Python (Get-Command python.exe).Source -Makensis $compiler -DistDir $dist -WorkDir $work -BuildVenv $venv -SkipSign
+      - name: Verify executable smoke and setup artifact without installation
+        shell: pwsh
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP 'zcoder-windows-source'
+          $dist = Join-Path $env:RUNNER_TEMP 'zcoder-win-dist'
+          $version = python -c "import sys,tomllib; print(tomllib.load(open(sys.argv[1], 'rb'))['project']['version'])" (Join-Path $source 'pyproject.toml')
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+$') { throw 'Version metadata check failed' }
+          $cli = Join-Path $dist 'zcoder.exe'
+          $setup = Join-Path $dist "zcoder-setup-$version.exe"
+          foreach ($artifact in @($cli, $setup)) {
+            if (-not (Test-Path -LiteralPath $artifact -PathType Leaf)) { throw "Missing artifact: $artifact" }
+            $stream = [IO.File]::OpenRead($artifact)
+            try { if ($stream.ReadByte() -ne 0x4D -or $stream.ReadByte() -ne 0x5A) { throw "Not a Windows PE artifact: $artifact" } }
+            finally { $stream.Dispose() }
+          }
+          $signature = Get-AuthenticodeSignature -LiteralPath $setup
+          if ($signature.Status -ne 'NotSigned') { throw 'Development setup must remain unsigned' }
+          $smokeHome = Join-Path $env:RUNNER_TEMP 'zcoder-win-smoke-home'
+          New-Item -ItemType Directory -Path $smokeHome | Out-Null
+          $env:HOME = $smokeHome
+          $env:USERPROFILE = $smokeHome
+          $env:APPDATA = $smokeHome
+          $env:LOCALAPPDATA = $smokeHome
+          Push-Location $smokeHome
+          try {
+            $reported = & $cli --version
+            if ($LASTEXITCODE -ne 0 -or ($reported -join ' ') -notmatch [regex]::Escape($version)) { throw 'CLI version smoke failed' }
+            & $cli --help | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'CLI help smoke failed' }
+          } finally { Pop-Location }
+          $sha = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value @"
+          ## Unsigned Windows development build
+          CLI version/help and setup PE checks passed. Setup SHA-256: $sha
+          Setup was **not executed, signed, uploaded or published**. Independent review,
+          RAG/runtime checks, clean Windows VM install/uninstall and production signing remain separate gates.
+          "@
