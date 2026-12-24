@@ -35,7 +35,9 @@ class LeaseClaimingEngineeringStore(Protocol):
 
 
 class LeaseRenewingEngineeringStore(Protocol):
-    def renew_task_lease(self, task_id: str, claimed_by: str, lease_seconds: float) -> bool:
+    def renew_task_lease(
+        self, task_id: str, claimed_by: str, lease_seconds: float, *, claim_generation: int
+    ) -> bool:
         pass
 
 
@@ -97,7 +99,7 @@ class EngineeringWorker:
         if self._store_supports_lease_renewal and self._store_supports_lease_claim:
             heartbeat = Thread(
                 target=self._renew_lease,
-                args=(task.id, heartbeat_stop, ownership_lost),
+                args=(task.id, task.claim_generation, heartbeat_stop, ownership_lost),
                 name=f"lease-heartbeat-{task.id}",
                 daemon=True,
             )
@@ -171,12 +173,14 @@ class EngineeringWorker:
             )
         return persisted
 
-    def _renew_lease(self, task_id: str, stop: Event, ownership_lost: Event) -> None:
+    def _renew_lease(self, task_id: str, claim_generation: int, stop: Event, ownership_lost: Event) -> None:
         interval = max(0.01, min(30.0, self.lease_seconds / 3.0))
         store = cast(LeaseRenewingEngineeringStore, self.store)
         while not stop.wait(interval):
             try:
-                if not store.renew_task_lease(task_id, self.worker_id, self.lease_seconds):
+                if not store.renew_task_lease(
+                    task_id, self.worker_id, self.lease_seconds, claim_generation=claim_generation
+                ):
                     ownership_lost.set()
                     return
             except Exception:

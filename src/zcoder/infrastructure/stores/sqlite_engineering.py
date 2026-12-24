@@ -249,7 +249,12 @@ class SQLiteEngineeringStore(EngineeringStore):
                 conn.rollback()
                 raise
 
-    def renew_task_lease(self, task_id: str, claimed_by: str, lease_seconds: float) -> bool:
+    def renew_task_lease(
+        self, task_id: str, claimed_by: str, lease_seconds: float, *, claim_generation: int
+    ) -> bool:
+        """Renew only the active claim generation, even when worker IDs are reused."""
+        if claim_generation < 1:
+            raise ValueError("claim_generation must be positive")
         if not math.isfinite(lease_seconds) or lease_seconds <= 0:
             raise ValueError("lease_seconds must be finite and positive")
         with self._connection() as conn:
@@ -258,8 +263,9 @@ class SQLiteEngineeringStore(EngineeringStore):
             now = time.time()
             cur = conn.execute(
                 """UPDATE tasks SET lease_expires_at = ?, updated_at = ?
-                   WHERE id = ? AND status = 'RUNNING' AND claimed_by = ? AND lease_expires_at > ?""",
-                (now + lease_seconds, now, task_id, claimed_by, now),
+                   WHERE id = ? AND status = 'RUNNING' AND claimed_by = ?
+                     AND claim_generation = ? AND lease_expires_at > ?""",
+                (now + lease_seconds, now, task_id, claimed_by, claim_generation, now),
             )
             return cur.rowcount == 1
 

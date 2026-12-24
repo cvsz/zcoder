@@ -160,8 +160,10 @@ class TestSQLiteEngineeringWorkerLease(unittest.TestCase):
                 def __getattr__(self, name):
                     return getattr(store, name)
 
-                def renew_task_lease(self, task_id, worker_id, lease_seconds):
-                    result = store.renew_task_lease(task_id, worker_id, lease_seconds)
+                def renew_task_lease(self, task_id, worker_id, lease_seconds, *, claim_generation):
+                    result = store.renew_task_lease(
+                        task_id, worker_id, lease_seconds, claim_generation=claim_generation
+                    )
                     if result and now[0] >= 1000.06:
                         renewed.set()
                     return result
@@ -213,8 +215,10 @@ class TestSQLiteEngineeringWorkerLease(unittest.TestCase):
                 def __getattr__(self, name):
                     return getattr(store, name)
 
-                def renew_task_lease(self, task_id, worker_id, lease_seconds):
-                    result = store.renew_task_lease(task_id, worker_id, lease_seconds)
+                def renew_task_lease(self, task_id, worker_id, lease_seconds, *, claim_generation):
+                    result = store.renew_task_lease(
+                        task_id, worker_id, lease_seconds, claim_generation=claim_generation
+                    )
                     if result and finalizing.is_set():
                         renewed_during_finalization.set()
                     return result
@@ -247,7 +251,7 @@ class TestSQLiteEngineeringWorkerLease(unittest.TestCase):
                 def __getattr__(self, name):
                     return getattr(backing_store, name)
 
-                def renew_task_lease(self, _task_id, _worker_id, lease_seconds):
+                def renew_task_lease(self, _task_id, _worker_id, lease_seconds, *, claim_generation):
                     now[0] = 1001.0
                     if backing_store.claim_task(claimed_by="replacement", lease_seconds=60) is None:
                         raise AssertionError("replacement failed to claim expired task")
