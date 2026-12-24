@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO_DIR = Path("/home/cvsz/zcoder")
+REPO_DIR = Path(__file__).resolve().parent
 SRC_DIR = REPO_DIR / "src/zcoder"
 DIST_DIR = REPO_DIR / "dist"
 BUILD_DIR = REPO_DIR / "build"

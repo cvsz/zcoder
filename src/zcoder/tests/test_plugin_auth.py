@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from zcoder.agent.plugin.auth import (
     ApiKeyAuthPlugin,
     AuthHooks,
@@ -106,18 +104,21 @@ class TestAuthPlugin:
 
     def test_authenticate_not_implemented(self):
         plugin = AuthPlugin(name="test_auth")
-        with pytest.raises(NotImplementedError):
-            plugin.authenticate({"api_key": "test"})
+        result = plugin.authenticate({"api_key": "test"})
+        assert result.success is False
+        assert result.error_code == "not_implemented"
 
     def test_validate_token_not_implemented(self):
         plugin = AuthPlugin(name="test_auth")
-        with pytest.raises(NotImplementedError):
-            plugin.validate_token("token-123")
+        result = plugin.validate_token("token-123")
+        assert result.success is False
+        assert result.error_code == "not_implemented"
 
     def test_check_permission_not_implemented(self):
         plugin = AuthPlugin(name="test_auth")
-        with pytest.raises(NotImplementedError):
-            plugin.check_permission("user-1", "/docs", "read")
+        result = plugin.check_permission("user-1", "/docs", "read")
+        assert result.allowed is False
+        assert result.error_code == "not_implemented"
 
     def test_create_session(self):
         plugin = AuthPlugin(name="test_auth")

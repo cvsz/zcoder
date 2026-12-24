@@ -2,6 +2,7 @@
 
 import os
 import sys
+from multiprocessing.managers import SyncManager
 from pathlib import Path
 
 import pytest
@@ -83,3 +84,10 @@ def fake_logger_setup():
     from zcoder.config.logging import setup_logging
 
     setup_logging(level="DEBUG", fmt="text")
+
+
+@pytest.fixture
+def worker_manager():
+    """แชร์ผลระหว่าง worker ผ่าน loopback สำหรับ runner ที่ไม่มี Unix socket"""
+    with SyncManager(address=("127.0.0.1", 0)) as manager:
+        yield manager

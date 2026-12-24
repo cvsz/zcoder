@@ -44,7 +44,7 @@ def _process_outbox_once(delivered, errors):
             store.close()
 
 
-def test_concurrent_outbox_workers_do_not_duplicate_delivery():
+def test_concurrent_outbox_workers_do_not_duplicate_delivery(worker_manager):
     if PG_URL is None:
         pytest.skip("TEST_DATABASE_URL is required for live PostgreSQL tests")
     store = PostgresControlPlaneStore(dsn=PG_URL)
@@ -58,9 +58,8 @@ def test_concurrent_outbox_workers_do_not_duplicate_delivery():
         for sequence in range(message_count):
             store.enqueue_outbox("upgrade43.concurrent", {"sequence": sequence})
 
-        manager = multiprocessing.Manager()
-        delivered = manager.list()
-        errors = manager.list()
+        delivered = worker_manager.list()
+        errors = worker_manager.list()
         workers = [
             multiprocessing.Process(target=_process_outbox_once, args=(delivered, errors)) for _ in range(3)
         ]
@@ -69,6 +68,7 @@ def test_concurrent_outbox_workers_do_not_duplicate_delivery():
         for worker in workers:
             worker.join(timeout=10.0)
             assert not worker.is_alive(), "outbox worker exceeded the bounded test timeout"
+            assert worker.exitcode == 0, "outbox worker failed"
 
         assert list(errors) == []
         assert sorted(delivered) == list(range(message_count))
