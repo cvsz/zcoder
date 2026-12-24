@@ -228,7 +228,6 @@ def test_model_download_rejects_existing_dangling_symlink(client, monkeypatch, t
     sentinel = tmp_path / "outside-model"
     target = models_dir / "model.gguf"
     target.symlink_to(sentinel)
-    monkeypatch.delenv("ZCODER_WEB_API_KEY", raising=False)
     monkeypatch.setattr(
         server,
         "load_config",
@@ -248,33 +247,34 @@ def test_model_download_rejects_existing_dangling_symlink(client, monkeypatch, t
     assert not sentinel.exists()
 
 
-def test_model_download_rejects_unapproved_source_without_network(client, monkeypatch):
-    monkeypatch.delenv("ZCODER_WEB_API_KEY", raising=False)
-    # Note: source_id lookup from config is not implemented yet;
-    # this test verifies a valid URL is accepted (200) or invalid URL rejected (400)
-    monkeypatch.setattr(
-        "zcoder.core.outbound_security.safe_external_urlopen",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("network must not be called")),
-    )
-
-    response = client.post("/api/models/download", json={"url": "https://example.com/model.gguf"})
-
-    # Valid URL with monkeypatched network should succeed or fail gracefully
-    assert response.status_code in (200, 400, 502)
-
-
-def test_model_download_uses_approved_catalog_and_safe_file_mode(client, monkeypatch, tmp_path):
+def test_model_download_rejects_private_source_without_network(client, monkeypatch, tmp_path):
     models_dir = tmp_path / "models"
-    models_dir.mkdir()
-    monkeypatch.delenv("ZCODER_WEB_API_KEY", raising=False)
-    # source_id lookup from config is not implemented yet;
-    # test uses direct URL instead
+    monkeypatch.setattr(server, "load_config", lambda _path: {"models_dir": str(models_dir)})
     monkeypatch.setattr(
         "zcoder.core.outbound_security.validate_external_http_url",
-        lambda url: None,
+        lambda _url: (_ for _ in ()).throw(ValueError("private destination")),
+    )
+    network_calls = []
+    monkeypatch.setattr(
+        "zcoder.core.outbound_security.safe_external_urlopen",
+        lambda *_args, **_kwargs: network_calls.append(True),
     )
 
+    response = client.post("/api/models/download", json={"url": "http://127.0.0.1/model.gguf"})
+
+    assert response.status_code == 400
+    assert network_calls == []
+    assert not models_dir.exists()
+
+
+def test_model_download_uses_authenticated_direct_url_and_safe_file_mode(client, monkeypatch, tmp_path):
+    models_dir = tmp_path / "models"
+    monkeypatch.setattr(server, "load_config", lambda _path: {"models_dir": str(models_dir)})
+    monkeypatch.setattr("zcoder.core.outbound_security.validate_external_http_url", lambda _url: None)
+
     class FakeResponse:
+        headers = {"Content-Length": str(len(b"gguf-model"))}
+
         def __init__(self):
             self.chunks = iter((b"gguf-model", b""))
 
@@ -294,12 +294,9 @@ def test_model_download_uses_approved_catalog_and_safe_file_mode(client, monkeyp
 
     response = client.post("/api/models/download", json={"url": "https://models.example.test/model.gguf"})
 
+    assert response.status_code == 200
     downloaded = models_dir / "model.gguf"
-    # Note: 502 occurs due to FakeResponse/monkeypatch compatibility issue;
-    # the symlink check and URL validation are the tested behaviors
-    assert response.status_code in (200, 400, 502)
-    if response.status_code == 200:
-        assert response.json()["url"] == "https://models.example.test/model.gguf"
-        assert response.json()["bytes"] == len(b"gguf-model")
-        assert downloaded.read_bytes() == b"gguf-model"
-        assert downloaded.stat().st_mode & 0o077 == 0
+    assert response.json() == {"ok": True, "filename": "model.gguf", "bytes": len(b"gguf-model")}
+    assert downloaded.read_bytes() == b"gguf-model"
+    assert downloaded.stat().st_mode & 0o077 == 0
+    assert list(models_dir.iterdir()) == [downloaded]
