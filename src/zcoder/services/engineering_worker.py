@@ -103,53 +103,58 @@ class EngineeringWorker:
             )
             heartbeat.start()
         try:
-            result = self.handler(task)
-        except Exception as exc:
-            self._stop_heartbeat(heartbeat_stop, heartbeat)
+            try:
+                result = self.handler(task)
+            except Exception as exc:
+                if ownership_lost.is_set():
+                    logger.warning(
+                        "Worker %s lost lease for task %s; ignoring stale failure", self.worker_id, task.id
+                    )
+                    return True
+                # Fail-closed: record the failure, never crash the drain loop.
+                logger.exception("Handler failed for task %s: %s", task.id, exc)
+                attempt.status = "FAILED"
+                attempt.completed_at = time.time()
+                task.status = TaskStatus.FAILED
+                task.metadata["error"] = "Task execution failed"
+                if self._store_supports_fenced_finalization:
+                    self._finalize_claimed_task(task, attempt)
+                else:
+                    self.store.create_attempt(attempt)
+                    self.store.save_task(task)
+                return True
+
             if ownership_lost.is_set():
                 logger.warning(
-                    "Worker %s lost lease for task %s; ignoring stale failure", self.worker_id, task.id
+                    "Worker %s lost lease for task %s; ignoring stale result", self.worker_id, task.id
                 )
                 return True
-            # Fail-closed: record the failure, never crash the drain loop.
-            logger.exception("Handler failed for task %s: %s", task.id, exc)
-            attempt.status = "FAILED"
+
+            attempt.status = "SUCCEEDED"
             attempt.completed_at = time.time()
-            task.status = TaskStatus.FAILED
-            task.metadata["error"] = "Task execution failed"
+            checkpoint = Checkpoint(
+                task_id=task.id,
+                attempt_id=attempt.id,
+                sequence=1,
+                phase="execute",
+                state_snapshot={"result": result},
+            )
+            if isinstance(result, dict):
+                task.metadata.update(result)
+            else:
+                task.metadata["result"] = result
+            task.status = TaskStatus.SUCCEEDED
             if self._store_supports_fenced_finalization:
-                self._finalize_claimed_task(task, attempt)
+                self._finalize_claimed_task(task, attempt, checkpoint)
             else:
                 self.store.create_attempt(attempt)
+                self.store.save_checkpoint(checkpoint)
                 self.store.save_task(task)
             return True
-
-        self._stop_heartbeat(heartbeat_stop, heartbeat)
-        if ownership_lost.is_set():
-            logger.warning("Worker %s lost lease for task %s; ignoring stale result", self.worker_id, task.id)
-            return True
-
-        attempt.status = "SUCCEEDED"
-        attempt.completed_at = time.time()
-        checkpoint = Checkpoint(
-            task_id=task.id,
-            attempt_id=attempt.id,
-            sequence=1,
-            phase="execute",
-            state_snapshot={"result": result},
-        )
-        if isinstance(result, dict):
-            task.metadata.update(result)
-        else:
-            task.metadata["result"] = result
-        task.status = TaskStatus.SUCCEEDED
-        if self._store_supports_fenced_finalization:
-            self._finalize_claimed_task(task, attempt, checkpoint)
-        else:
-            self.store.create_attempt(attempt)
-            self.store.save_checkpoint(checkpoint)
-            self.store.save_task(task)
-        return True
+        finally:
+            # Keep renewing while the result and its atomic fenced completion
+            # are being persisted; stopping sooner creates a needless lease gap.
+            self._stop_heartbeat(heartbeat_stop, heartbeat)
 
     def _finalize_claimed_task(
         self,

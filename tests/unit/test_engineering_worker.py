@@ -3,7 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from threading import Event, Thread
-from time import sleep
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from zcoder.domain.models.engineering import EngineeringTask, TaskStatus
 from zcoder.infrastructure.stores.sqlite_engineering import SQLiteEngineeringStore
@@ -148,52 +149,109 @@ class TestEngineeringWorker(unittest.TestCase):
 class TestSQLiteEngineeringWorkerLease(unittest.TestCase):
     def test_heartbeat_prevents_second_worker_from_reclaiming_slow_task(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
+            now = [1000.0]
             store = SQLiteEngineeringStore(Path(tmp_dir) / "engineering.db")
             store.save_task(EngineeringTask(id="slow", task_description="slow task"))
             handler_started = Event()
             finish_handler = Event()
+            renewed = Event()
+
+            class ObservedStore:
+                def __getattr__(self, name):
+                    return getattr(store, name)
+
+                def renew_task_lease(self, task_id, worker_id, lease_seconds):
+                    result = store.renew_task_lease(task_id, worker_id, lease_seconds)
+                    if result and now[0] >= 1000.06:
+                        renewed.set()
+                    return result
 
             def slow_handler(_task):
                 handler_started.set()
-                finish_handler.wait(2)
+                if not finish_handler.wait(5):
+                    raise TimeoutError("test did not release worker")
                 return {"ok": True}
 
-            first_worker = EngineeringWorker(
-                store,
-                "worker-a",
-                handler=slow_handler,
-                lease_seconds=0.09,
-            )
-            first = Thread(target=first_worker.run_once)
-            first.start()
-            self.assertTrue(handler_started.wait(1))
-            sleep(0.2)
-
-            second_worker = EngineeringWorker(
-                store,
-                "worker-b",
-                handler=lambda _task: self.fail("the second worker must not claim a renewed task"),
-                lease_seconds=0.09,
-            )
-            try:
-                self.assertFalse(second_worker.run_once())
-            finally:
-                finish_handler.set()
-                first.join(timeout=2)
+            # Advance a store-local logical clock, not real scheduler time.
+            # The second worker tries after the initial lease would have expired,
+            # but after observing a real successful SQLite renewal.
+            with patch(
+                "zcoder.infrastructure.stores.sqlite_engineering.time", SimpleNamespace(time=lambda: now[0])
+            ):
+                first_worker = EngineeringWorker(
+                    ObservedStore(), "worker-a", handler=slow_handler, lease_seconds=0.09
+                )
+                first = Thread(target=first_worker.run_once)
+                first.start()
+                try:
+                    self.assertTrue(handler_started.wait(3))
+                    now[0] = 1000.06
+                    self.assertTrue(renewed.wait(3))
+                    now[0] = 1000.11
+                    second_worker = EngineeringWorker(
+                        store,
+                        "worker-b",
+                        handler=lambda _task: self.fail("the second worker must not claim a renewed task"),
+                        lease_seconds=0.09,
+                    )
+                    self.assertFalse(second_worker.run_once())
+                finally:
+                    finish_handler.set()
+                    first.join(timeout=5)
 
             self.assertFalse(first.is_alive())
             self.assertEqual(store.get_task("slow").status, TaskStatus.SUCCEEDED)
+
+    def test_heartbeat_remains_active_during_fenced_finalization(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            store = SQLiteEngineeringStore(Path(tmp_dir) / "engineering.db")
+            store.save_task(EngineeringTask(id="commit", task_description="commit result"))
+            finalizing = Event()
+            renewed_during_finalization = Event()
+
+            class ObservedStore:
+                def __getattr__(self, name):
+                    return getattr(store, name)
+
+                def renew_task_lease(self, task_id, worker_id, lease_seconds):
+                    result = store.renew_task_lease(task_id, worker_id, lease_seconds)
+                    if result and finalizing.is_set():
+                        renewed_during_finalization.set()
+                    return result
+
+                def finalize_claimed_task(self, task, attempt, worker_id, checkpoint=None):
+                    finalizing.set()
+                    if not renewed_during_finalization.wait(3):
+                        raise TimeoutError("heartbeat stopped before fenced completion")
+                    return store.finalize_claimed_task(task, attempt, worker_id, checkpoint)
+
+            with patch(
+                "zcoder.infrastructure.stores.sqlite_engineering.time", SimpleNamespace(time=lambda: 1000.0)
+            ):
+                worker = EngineeringWorker(
+                    ObservedStore(), "worker-a", handler=lambda _: {"ok": True}, lease_seconds=0.09
+                )
+                self.assertTrue(worker.run_once())
+            self.assertTrue(renewed_during_finalization.is_set())
+            self.assertEqual(store.get_task("commit").status, TaskStatus.SUCCEEDED)
 
     def test_worker_does_not_persist_result_after_lease_ownership_is_lost(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             backing_store = SQLiteEngineeringStore(Path(tmp_dir) / "engineering.db")
             backing_store.save_task(EngineeringTask(id="lost", task_description="lost claim"))
 
+            renewal_rejected = Event()
+            now = [1000.0]
+
             class LeaseLosingStore:
                 def __getattr__(self, name):
                     return getattr(backing_store, name)
 
                 def renew_task_lease(self, _task_id, _worker_id, lease_seconds):
+                    now[0] = 1001.0
+                    if backing_store.claim_task(claimed_by="replacement", lease_seconds=60) is None:
+                        raise AssertionError("replacement failed to claim expired task")
+                    renewal_rejected.set()
                     return False
 
             handler_started = Event()
@@ -211,11 +269,16 @@ class TestSQLiteEngineeringWorkerLease(unittest.TestCase):
                 lease_seconds=0.09,
             )
             thread = Thread(target=worker.run_once)
-            thread.start()
-            self.assertTrue(handler_started.wait(1))
-            sleep(0.08)
-            finish_handler.set()
-            thread.join(timeout=2)
+            with patch(
+                "zcoder.infrastructure.stores.sqlite_engineering.time", SimpleNamespace(time=lambda: now[0])
+            ):
+                thread.start()
+                try:
+                    self.assertTrue(handler_started.wait(3))
+                    self.assertTrue(renewal_rejected.wait(3))
+                finally:
+                    finish_handler.set()
+                    thread.join(timeout=5)
 
             self.assertFalse(thread.is_alive())
             self.assertEqual(backing_store.get_task("lost").status, TaskStatus.RUNNING)

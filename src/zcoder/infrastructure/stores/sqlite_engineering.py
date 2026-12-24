@@ -96,12 +96,13 @@ class SQLiteEngineeringStore(EngineeringStore):
         concurrent processes can never claim the same task. The incremented
         generation acts as a fencing token; stale claimers are rejected.
         """
-        now = time.time()
         if not math.isfinite(lease_seconds) or lease_seconds <= 0:
             raise ValueError("lease_seconds must be finite and positive")
         with self._connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
+                # The lock may block. Do not mint a lease using a pre-lock timestamp.
+                now = time.time()
                 query = """
                     SELECT id, task_description, status, created_at, updated_at, metadata, claim_generation
                     FROM tasks
@@ -161,10 +162,12 @@ class SQLiteEngineeringStore(EngineeringStore):
         checkpoint: Checkpoint | None = None,
     ) -> bool:
         """Atomically fence task completion and its attempt/checkpoint writes."""
-        now = time.time()
         with self._connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
+                # Sample after acquiring the write lock so a blocked stale worker
+                # cannot complete against a lease that expired while waiting.
+                now = time.time()
                 cur = conn.execute(
                     """UPDATE tasks SET status = ?, metadata = ?, updated_at = ?,
                        claimed_by = NULL, lease_expires_at = 0
@@ -249,8 +252,10 @@ class SQLiteEngineeringStore(EngineeringStore):
     def renew_task_lease(self, task_id: str, claimed_by: str, lease_seconds: float) -> bool:
         if not math.isfinite(lease_seconds) or lease_seconds <= 0:
             raise ValueError("lease_seconds must be finite and positive")
-        now = time.time()
         with self._connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            # Lease expiry is evaluated at the time the write lock is held.
+            now = time.time()
             cur = conn.execute(
                 """UPDATE tasks SET lease_expires_at = ?, updated_at = ?
                    WHERE id = ? AND status = 'RUNNING' AND claimed_by = ? AND lease_expires_at > ?""",
