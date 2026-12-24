@@ -30,6 +30,8 @@ jobs:
           cache-dependency-path: requirements-dev.txt
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
+      - name: Check Windows-portable repository paths
+        run: python scripts/check_portable_paths.py
       - run: ruff check .gemini/skills/gemini-omni-flash-api/scripts/upload_file.py .gemini/skills/gemini-omni-flash-api/scripts/video/generate_video.py .gemini/skills/gemini-omni-flash-api/scripts/video/inspect_video.py .gemini/skills/gemini-omni-flash-api/scripts/video/prep_video.py
       - name: Check Black formatting for changed Python files
         shell: bash
@@ -105,6 +107,18 @@ jobs:
       - run: python -m pip wheel --no-deps --wheel-dir dist .
       - run: python -c "import zipfile; from pathlib import Path; wheel=next(Path('dist').glob('zcoder-*.whl')); names=set(zipfile.ZipFile(wheel).namelist()); assert any(n.startswith('zgpu/') for n in names), 'zgpu package missing'; assert not any(n.startswith('zgpu/tests/') for n in names), 'zGPU tests must not be packaged'; required={'zgpu/dashboard/index.html','zgpu/dashboard/dashboard.css','zgpu/dashboard/dashboard.js'}; assert required.issubset(names), f'zGPU dashboard assets missing from wheel {sorted(required - names)}'"
       - run: python -c "import zcoder; import zgpu; import main; print(zcoder.__version__)"
+      - name: Smoke-test base wheel in isolated environment
+        shell: bash
+        run: |
+          wheel_env="${RUNNER_TEMP}/zcoder-base-wheel"
+          wheel_home="${RUNNER_TEMP}/zcoder-base-wheel-home"
+          python -m venv "$wheel_env"
+          "$wheel_env/bin/python" -m pip install dist/zcoder-*.whl
+          mkdir -p "$wheel_home"
+          cd "$RUNNER_TEMP"
+          HOME="$wheel_home" "$wheel_env/bin/zcoder" --version
+          HOME="$wheel_home" "$wheel_env/bin/zcoder" --rag-list --rag-tenant ci-smoke
+          "$wheel_env/bin/python" -c "import importlib.util; assert importlib.util.find_spec('PIL') is None, 'Pillow must remain opt-in'"
       - run: pytest --cov --cov-report=xml --cov-report=term-missing
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: matrix.python-version == '3.12'

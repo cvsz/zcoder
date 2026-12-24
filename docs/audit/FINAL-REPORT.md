@@ -28,7 +28,7 @@
 
 ## 4. Architecture discovered (summary)
 
-See `REPOSITORY-INVENTORY.md` and `ARCHITECTURE-BASELINE.md` for the full prior
+See `repository-inventory-independent.md` and `ARCHITECTURE-BASELINE.md` for the full prior
 inventory; verified structure this round:
 
 - `src/zcoder/` — core platform: `agent/` (codeagent, orchestration, capabilities, tools, ausi), `api/` (public v1 + server), `domain/` (models, services, policy engine), `infrastructure/` (stores, observability, security), `interfaces/` (CLI, desktop, web), `services/`, `worker/`.
