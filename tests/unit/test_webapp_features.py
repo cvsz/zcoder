@@ -443,3 +443,49 @@ def test_model_download_rejects_encoded_path_traversal_from_url(client, monkeypa
 
     assert response.status_code == 400
     assert opened == []
+
+
+@pytest.mark.parametrize(
+    ("authorization", "configured_key", "expected_status"),
+    [
+        (None, "test-web-api-key", 401),
+        ("Bearer wrong-key", "test-web-api-key", 401),
+        ("Bearer test-web-api-key", None, 503),
+    ],
+)
+def test_model_download_requires_auth_before_side_effects(
+    client, monkeypatch, tmp_path, authorization, configured_key, expected_status
+):
+    if configured_key is None:
+        monkeypatch.delenv("ZCODER_WEB_API_KEY", raising=False)
+    else:
+        monkeypatch.setenv("ZCODER_WEB_API_KEY", configured_key)
+    client.headers.pop("authorization", None)
+    if authorization is not None:
+        client.headers["Authorization"] = authorization
+
+    calls = []
+    models_dir = tmp_path / "models"
+
+    def load_config(_path):
+        calls.append("config")
+        return {"models_dir": str(models_dir)}
+
+    def validate_url(_url):
+        calls.append("validate")
+
+    def open_url(*_args, **_kwargs):
+        calls.append("network")
+        raise AssertionError("Unauthorized request must not access network")
+
+    monkeypatch.setattr(server, "load_config", load_config)
+    monkeypatch.setattr(outbound_security, "validate_external_http_url", validate_url)
+    monkeypatch.setattr(outbound_security, "safe_external_urlopen", open_url)
+
+    response = client.post("/api/models/download", json={"url": "https://models.example.test/model.gguf"})
+
+    assert response.status_code == expected_status
+    if expected_status == 401:
+        assert response.headers["WWW-Authenticate"] == 'Bearer realm="zcoder"'
+    assert calls == []
+    assert not models_dir.exists()
