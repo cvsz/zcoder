@@ -18,3 +18,7 @@ Checked 25 December 2026 (Thailand time) against `main` commit `ad1d836b9d8d7b07
 5. Verify the PyPI Trusted Publisher configuration (`cvsz/zcoder`, workflow `zcoder-pypi.yml`, environment `pypi`). Do not publish merely to diagnose access. Recheck the optional PPTX advisory and validate only used external integrations without exposing credentials.
 
 This inspection does not establish production backup or external provider health, and does not authorize deployment or publication.
+
+## Follow-up on 25 December 2026
+
+The inspection above records the original baseline. Main has since integrated #289 (Windows-portable tracked paths), #288 (read-only PR automation), #290 (SQLite lease timing and generation-fenced renewal/finalization), and #285 (NumPy runtime dependency and isolated base-wheel RAG smoke checks), through commit 2a3c12129342556914f77cf2f23384a731819058. The earlier RAG startup failure is corrected; an isolated Python 3.13 wheel of the reviewed candidate ran version and RAG-list commands successfully while Pillow remained opt-in. The updated worker rejects stale lease generations, including reused worker IDs. Native Windows checkout portability was verified on the #289 candidate. These are scoped improvements, not confirmation of production readiness. The final candidate still requires exact-head hosted checks and independent review, the production PITR evidence, and all release gates described above. Keep subsequent installer work separate from this documentation-only PR.
