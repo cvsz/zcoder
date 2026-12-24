@@ -15,3 +15,7 @@ bandit>=1.7.9
 defusedxml>=0.7.1
 build>=1.0.0
 pip-audit>=2.0.0
+
+# Optional transports and document loaders exercised by tests
+socksio>=1.0.0
+pypdf>=6.0.0

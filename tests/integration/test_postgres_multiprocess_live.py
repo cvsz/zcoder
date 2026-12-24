@@ -80,7 +80,7 @@ class TestRealPostgresMultiProcess:
                 with conn.cursor() as cur:
                     cur.execute("DELETE FROM jobs WHERE id = %s", (job.id,))
 
-    def test_multi_process_concurrent_claims_no_duplicates(self, pg_store):
+    def test_multi_process_concurrent_claims_no_duplicates(self, pg_store, worker_manager):
         # Clean jobs table completely
         with pg_store._get_conn() as conn:
             with conn.cursor() as cur:
@@ -97,9 +97,8 @@ class TestRealPostgresMultiProcess:
             )
             pg_store.enqueue_job(job)
 
-        manager = multiprocessing.Manager()
-        claimed_list = manager.list()
-        error_list = manager.list()
+        claimed_list = worker_manager.list()
+        error_list = worker_manager.list()
 
         # Start 3 concurrent worker processes
         workers = []
@@ -112,6 +111,7 @@ class TestRealPostgresMultiProcess:
 
         for p in workers:
             p.join(timeout=10.0)
+            assert p.exitcode == 0, "claim worker failed or timed out"
 
         assert len(error_list) == 0, f"Errors in worker processes: {list(error_list)}"
 

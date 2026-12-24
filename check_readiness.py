@@ -4,7 +4,7 @@
 import os
 import sys
 
-repo = "/home/cvsz/zcoder"
+repo = os.path.dirname(os.path.abspath(__file__))
 src_dir = os.path.join(repo, "src/zcoder")
 
 checks = {

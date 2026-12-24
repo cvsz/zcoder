@@ -8,7 +8,6 @@
 # anthropic>=1.2.0,<2.0.0
 
 python-dotenv>=1.2.2
-Pillow>=13.0.0; python_version >= "3.11"
 
 # OIDC token validation. PyJWT (not the unrelated "jwt"/python-jwt
 # distribution) provides jwt.decode, jwt.get_unverified_header and the
@@ -39,11 +38,7 @@ httpx>=0.27.0
 pandas>=2.0.0
 openpyxl>=3.1.0
 
-# Optional — --pptx conversational slide-deck chat (v1.15.0)
-# Not required for any other flag; claude_powerpoint.py raises a clear
-# error and exits if this isn't installed and --pptx is used.
-# Local PPTX support requires Python 3.11+ for security-fixed Pillow 13.
-python-pptx>=0.6.23; python_version >= "3.11"
+# Local PowerPoint support is opt-in via the pptx extra. See README.md.
 
 # --browse (v1.15.0) needs no extra deps: urllib + html.parser, both stdlib.
 

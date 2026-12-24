@@ -325,7 +325,7 @@ class Config:
         base_url = self.get("base_url", "")
 
         # Provider must be valid
-        from zcoder.core.providers import resolve_provider
+        from zcoder.agent.orchestration.providers import resolve_provider
 
         resolved_provider = None
         try:
