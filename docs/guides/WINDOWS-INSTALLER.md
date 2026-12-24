@@ -29,7 +29,7 @@ On Windows or Linux with NSIS installed, run `python scripts/check_windows_insta
 
 ## Hosted Windows development CI
 
-The `Windows Installer Development CI` workflow runs on relevant pull requests and can be dispatched after merge. A Linux staging job archives an explicit allowlist of tracked package/build inputs from the tested checkout, avoiding reserved Windows filenames and case-colliding documentation paths. A disposable Windows runner verifies the archive digest, provisions pinned NSIS, runs the compile-only checker, builds an unsigned setup, and validates the CLI version/help and PE headers. The setup is not executed, signed, uploaded, or published; clean-VM installation tests, production Authenticode and runtime qualification are separate gates.
+The `Windows Installer Development CI` workflow runs on relevant pull requests and can be dispatched after merge. A Linux staging job archives an explicit allowlist of tracked package/build inputs from the tested checkout, keeping the build context minimal. A disposable Windows runner verifies the archive digest, provisions pinned NSIS, runs the compile-only checker, builds an unsigned setup, and validates the CLI version/help/RAG-list and PE headers. The setup is not executed, signed, uploaded, or published; clean-VM installation tests, production Authenticode and runtime qualification are separate gates.
 
 ## Contents and validation
 
