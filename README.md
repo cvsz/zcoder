@@ -252,6 +252,14 @@ pip install -e '.[dev]'
 
 Optional groups: `web`, `tui`, `excel`, `pptx`, `all`
 
+**Local PowerPoint support** is opt-in. The base install and `requirements.txt` no longer
+install python-pptx or Pillow. Existing environments may retain these packages.
+The `pptx` extra currently resolves to Pillow 13.0.0 in the lockfile, which is affected
+by [CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9).
+Use a clean default environment for untrusted input. Before enabling local slides
+with `pip install -e '.[pptx]'`, verify that a patched Pillow build is available and
+audit the resulting environment with `pip-audit`.
+
 ### Verification
 
 ```bash
