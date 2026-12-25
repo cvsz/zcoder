@@ -39,7 +39,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # The full tree has a reserved Windows name and case-colliding docs.
+          # Keep the build context minimal even when the full checkout is portable.
           # Archive only tracked package/build inputs from this exact checkout.
           mkdir -p "$RUNNER_TEMP/windows-source"
           git archive --format=zip --output="$RUNNER_TEMP/windows-source/source.zip" HEAD -- \
@@ -143,11 +143,30 @@ jobs:
             if ($LASTEXITCODE -ne 0 -or ($reported -join ' ') -notmatch [regex]::Escape($version)) { throw 'CLI version smoke failed' }
             & $cli --help | Out-Null
             if ($LASTEXITCODE -ne 0) { throw 'CLI help smoke failed' }
+            $ragList = & $cli --rag-list --rag-tenant ci-smoke
+            if ($LASTEXITCODE -ne 0 -or ($ragList -join ' ').Trim() -ne 'No RAG indexes found.') { throw 'CLI RAG list smoke failed' }
           } finally { Pop-Location }
           $sha = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value @"
           ## Unsigned Windows development build
-          CLI version/help and setup PE checks passed. Setup SHA-256: $sha
-          Setup was **not executed, signed, uploaded or published**. Independent review,
-          RAG/runtime checks, clean Windows VM install/uninstall and production signing remain separate gates.
+          CLI version/help/RAG-list and setup PE checks passed. Setup SHA-256: $sha
+          Setup was **not executed in this step, signed, uploaded or published**. Independent review,
+          Full RAG/runtime qualification, clean Windows VM install/uninstall and production signing remain separate gates.
           "@
+      - name: Verify raw PATH snapshot comparison
+        shell: pwsh
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP 'zcoder-windows-source'
+          & (Join-Path $source 'scripts/check_windows_installer_path_snapshot.ps1')
+      - name: Test unsigned installer lifecycle on disposable Windows runner
+        shell: pwsh
+        timeout-minutes: 10
+        env:
+          ZCODER_INSTALL_SMOKE_RUNNER: ${{ runner.environment }}
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP 'zcoder-windows-source'
+          $dist = Join-Path $env:RUNNER_TEMP 'zcoder-win-dist'
+          $version = python -c "import sys,tomllib; print(tomllib.load(open(sys.argv[1], 'rb'))['project']['version'])" (Join-Path $source 'pyproject.toml')
+          if ($LASTEXITCODE -ne 0) { throw 'Version metadata check failed' }
+          & (Join-Path $source 'scripts/check_windows_installer_lifecycle.ps1') -Setup (Join-Path $dist "zcoder-setup-$version.exe") -Version $version
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value 'Unsigned hosted CLI install/reinstall/uninstall smoke passed. No publication or Authenticode qualification.'
