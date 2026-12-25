@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/windows-installer-ci.yml'
       - 'installer/windows/**'
+      - 'tests/unit/test_enterprise_audit_locking.py'
       - 'scripts/**'
       - 'spec/**'
       - 'src/**'
@@ -43,7 +44,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/windows-source"
           git archive --format=zip --output="$RUNNER_TEMP/windows-source/source.zip" HEAD -- \
             pyproject.toml uv.lock README.md LICENSE main.py src scripts spec assets installer \
-            requirements.txt requirements-dev.txt .env.example
+            requirements.txt requirements-dev.txt .env.example tests/unit/test_enterprise_audit_locking.py
           cd "$RUNNER_TEMP/windows-source"
           sha256sum source.zip > source.sha256
       - name: Transfer source to Windows runner
@@ -106,6 +107,13 @@ jobs:
           $work = Join-Path $env:RUNNER_TEMP 'zcoder-win-work'
           $venv = Join-Path $env:RUNNER_TEMP 'zcoder-win-venv'
           & (Join-Path $source 'scripts/build-installer.ps1') -Python (Get-Command python.exe).Source -Makensis $compiler -DistDir $dist -WorkDir $work -BuildVenv $venv -SkipSign
+      - name: Verify enterprise audit locking on native Windows
+        shell: pwsh
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP 'zcoder-windows-source'
+          $python = Join-Path $env:RUNNER_TEMP 'zcoder-win-venv/Scripts/python.exe'
+          & $python -m unittest discover -s (Join-Path $source 'tests/unit') -p test_enterprise_audit_locking.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Windows enterprise audit locking regression check failed' }
       - name: Verify executable smoke and setup artifact without installation
         shell: pwsh
         run: |
