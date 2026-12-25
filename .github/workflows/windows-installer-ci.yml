@@ -153,6 +153,11 @@ jobs:
           Setup was **not executed in this step, signed, uploaded or published**. Independent review,
           Full RAG/runtime qualification, clean Windows VM install/uninstall and production signing remain separate gates.
           "@
+      - name: Verify raw PATH snapshot comparison
+        shell: pwsh
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP 'zcoder-windows-source'
+          & (Join-Path $source 'scripts/check_windows_installer_path_snapshot.ps1')
       - name: Test unsigned installer lifecycle on disposable Windows runner
         shell: pwsh
         timeout-minutes: 10

@@ -37,8 +37,9 @@ $appReg = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\App Paths\zcoder.exe'
 foreach ($path in @($target, $shortcutDir, $productReg, $uninstallReg, $appReg)) {
     if (Test-Path -LiteralPath $path) { throw "Runner not clean: $path" }
 }
-$machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
-$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+. (Join-Path $PSScriptRoot 'windows_installer_path_snapshot.ps1')
+$machinePath = Get-InstallerPathState Machine
+$userPath = Get-InstallerPathState User
 New-Item -ItemType Directory -Path $target, $testHome | Out-Null
 $env:HOME = $testHome
 $env:USERPROFILE = $testHome
@@ -47,9 +48,16 @@ $env:LOCALAPPDATA = $testHome
 $configSentinel = Join-Path $testHome '.zcoder-config.json'
 $unrelated = Join-Path $target 'unrelated.txt'
 # Keep the config valid and use an isolated empty RAG store.
-Set-Content -LiteralPath $configSentinel -Value '{}' -NoNewline
+Set-Content -LiteralPath $configSentinel -Value '{"__version__":"1.0.0","theme":"default"}' -NoNewline
 $configHash = (Get-FileHash -LiteralPath $configSentinel).Hash
 
+function Assert-Preserved([string]$Stage, [switch]$CheckUnrelated) {
+    if ((Get-FileHash -LiteralPath $configSentinel).Hash -cne $configHash) { throw "$Stage changed config sentinel" }
+    if ($CheckUnrelated -and (Get-FileHash -LiteralPath $unrelated).Hash -cne $unrelatedHash) { throw "$Stage changed unrelated install file" }
+    Assert-InstallerPathStateUnchanged $machinePath (Get-InstallerPathState Machine) "$Stage machine"
+    Assert-InstallerPathStateUnchanged $userPath (Get-InstallerPathState User) "$Stage user"
+    Write-Host "$Stage preserved config, persisted PATH and applicable unrelated file"
+}
 function Invoke-Bounded([string]$File, [string]$Arguments) {
     $process = Start-Process -FilePath $File -ArgumentList $Arguments -PassThru -WindowStyle Hidden
     try {
@@ -93,12 +101,15 @@ function Assert-Installed {
 
 # NSIS requires /D= and _?= to be last and unquoted, including paths with spaces.
 Invoke-Bounded $setupPath "/S /D=$target"
+Assert-Preserved 'Install'
 Assert-Installed
+Assert-Preserved 'Installed CLI checks'
 Set-Content -LiteralPath $unrelated -Value 'preserve unrelated data' -NoNewline
 $unrelatedHash = (Get-FileHash -LiteralPath $unrelated).Hash
 Invoke-Bounded $setupPath "/S /D=$target"
+Assert-Preserved 'Reinstall' -CheckUnrelated
 Assert-Installed
-if ((Get-FileHash -LiteralPath $unrelated).Hash -ne $unrelatedHash) { throw 'Reinstall damaged unrelated data' }
+Assert-Preserved 'Reinstalled CLI checks' -CheckUnrelated
 
 # Run an isolated copy with _?= so the real uninstaller may remove itself
 # and the caller waits for completion rather than a detached NSIS child.
@@ -108,10 +119,5 @@ foreach ($path in @((Join-Path $target 'zcoder.exe'), (Join-Path $target 'LICENS
     (Join-Path $target 'Uninstall.exe'), $shortcutDir, $productReg, $uninstallReg, $appReg)) {
     if (Test-Path -LiteralPath $path) { throw "Uninstall left product path: $path" }
 }
-if ((Get-FileHash -LiteralPath $unrelated).Hash -ne $unrelatedHash -or
-    (Get-FileHash -LiteralPath $configSentinel).Hash -ne $configHash -or
-    [Environment]::GetEnvironmentVariable('Path', 'Machine') -ne $machinePath -or
-    [Environment]::GetEnvironmentVariable('Path', 'User') -ne $userPath) {
-    throw 'Lifecycle changed unrelated data, configuration or PATH'
-}
+Assert-Preserved 'Uninstall' -CheckUnrelated
 Write-Host 'Hosted unsigned CLI installer: install, same-version reinstall and uninstall passed'
