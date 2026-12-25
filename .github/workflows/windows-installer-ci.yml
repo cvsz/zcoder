@@ -142,6 +142,18 @@ jobs:
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value @"
           ## Unsigned Windows development build
           CLI version/help/RAG-list and setup PE checks passed. Setup SHA-256: $sha
-          Setup was **not executed, signed, uploaded or published**. Independent review,
+          Setup was **not executed in this step, signed, uploaded or published**. Independent review,
           Full RAG/runtime qualification, clean Windows VM install/uninstall and production signing remain separate gates.
           "@
+      - name: Test unsigned installer lifecycle on disposable Windows runner
+        shell: pwsh
+        timeout-minutes: 10
+        env:
+          ZCODER_INSTALL_SMOKE_RUNNER: ${{ runner.environment }}
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP 'zcoder-windows-source'
+          $dist = Join-Path $env:RUNNER_TEMP 'zcoder-win-dist'
+          $version = python -c "import sys,tomllib; print(tomllib.load(open(sys.argv[1], 'rb'))['project']['version'])" (Join-Path $source 'pyproject.toml')
+          if ($LASTEXITCODE -ne 0) { throw 'Version metadata check failed' }
+          & (Join-Path $source 'scripts/check_windows_installer_lifecycle.ps1') -Setup (Join-Path $dist "zcoder-setup-$version.exe") -Version $version
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value 'Unsigned hosted CLI install/reinstall/uninstall smoke passed. No publication or Authenticode qualification.'
