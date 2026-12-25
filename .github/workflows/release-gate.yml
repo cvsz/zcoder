@@ -53,5 +53,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ZCODER_PITR_EVIDENCE_JSON: ${{ vars.ZCODER_PITR_EVIDENCE_JSON }}
         run: |
-          python scripts/import_release_evidence.py --await --timeout-minutes 30
+          python scripts/import_release_evidence.py --release-tag "$GITHUB_REF_NAME" --await --timeout-minutes 30
           python scripts/release_gate.py --check

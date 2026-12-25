@@ -1,16 +1,34 @@
 name: Publish ZCoder to PyPI
 
 on:
-  push:
-    tags:
-      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Stable release tag (for example v1.60.9); need not exist for validation"
+        type: string
+        required: true
+      candidate_sha:
+        description: "Exact, full SHA of the selected main commit"
+        type: string
+        required: true
+      mode:
+        description: "Validate only or publish to PyPI after production qualification"
+        type: choice
+        required: true
+        default: validate
+        options: [validate, publish]
 
 permissions:
   contents: read
 
 concurrency:
-  group: pypi-publish-${{ github.ref }}
+  group: pypi-publish-${{ inputs.tag }}
   cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ inputs.tag }}
+  CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+  PUBLISH_MODE: ${{ inputs.mode }}
 
 jobs:
   qualify-release:
@@ -22,20 +40,43 @@ jobs:
       checks: read
       pull-requests: read
     steps:
-      - name: Validate release tag
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
+      - name: Checkout exact dispatch commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Validate release request
+        shell: bash
         run: |
-          if ! [[ "${RELEASE_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]] ||
+             ! [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]] ||
+             [[ "$CANDIDATE_SHA" != "$GITHUB_SHA" ]] ||
+             [[ "$CANDIDATE_SHA" != "$(git rev-parse HEAD)" ]]; then
+            echo "::error::Select main and enter its exact full candidate SHA"
+            exit 1
+          fi
+          if ! [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             echo "::error::Invalid stable release tag"
             exit 1
           fi
-
-      - name: Checkout exact release tag
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ github.ref }}
-          persist-credentials: false
+          case "$PUBLISH_MODE" in
+            validate) exit 0 ;;
+            publish) ;;
+            *) echo "::error::Invalid publication mode"; exit 1 ;;
+          esac
+          # Only publish existing tags pointing to the explicitly selected main commit.
+          # Accept lightweight and annotated tags, validating the peeled commit.
+          ref="refs/tags/$RELEASE_TAG"
+          if ! refs="$(git ls-remote --exit-code "https://github.com/$GITHUB_REPOSITORY.git" "$ref" "$ref^{}")" ||
+             ! tag_sha="$(printf '%s\n' "$refs" | awk -v ref="$ref" '
+                 $2 == ref { direct = $1; n++ }
+                 $2 == ref "^{}" { peeled = $1; p++ }
+                 END { if (n != 1 || p > 1) exit 1; print (p ? peeled : direct) }')" ||
+             [[ "$tag_sha" != "$CANDIDATE_SHA" ]]; then
+            echo "::error::Remote release tag does not resolve to the exact candidate SHA"
+            exit 1
+          fi
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -48,9 +89,16 @@ jobs:
       - name: Await hosted checks on the exact release candidate
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python scripts/import_release_evidence.py --release-tag "$GITHUB_REF_NAME" --await --timeout-minutes 30
+        run: python scripts/import_release_evidence.py --release-tag "$RELEASE_TAG" --await --timeout-minutes 30
+
+      - name: Report production qualification for validation
+        if: inputs.mode == 'validate'
+        env:
+          ZCODER_PITR_EVIDENCE_JSON: ${{ vars.ZCODER_PITR_EVIDENCE_JSON }}
+        run: python scripts/release_gate.py
 
       - name: Enforce production qualification
+        if: inputs.mode == 'publish'
         env:
           ZCODER_PITR_EVIDENCE_JSON: ${{ vars.ZCODER_PITR_EVIDENCE_JSON }}
         run: python scripts/release_gate.py --check
@@ -63,10 +111,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Checkout exact release tag
+      - name: Checkout exact dispatch commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Set up Python
@@ -77,8 +125,6 @@ jobs:
           cache-dependency-path: requirements-dev.txt
 
       - name: Verify package version matches release tag
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           python - <<'PY'
           import os
@@ -122,6 +168,7 @@ jobs:
 
   publish:
     name: Publish to PyPI (Trusted Publishing)
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'publish' }}
     needs: [build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -137,6 +184,22 @@ jobs:
         with:
           name: zcoder-python-distributions
           path: dist/
+
+      - name: Recheck remote release tag
+        shell: bash
+        run: |
+          # The protected environment may wait for human approval. Recheck the
+          # remote ref immediately before publishing; never rebuild a moving ref.
+          ref="refs/tags/$RELEASE_TAG"
+          if ! refs="$(git ls-remote --exit-code "https://github.com/$GITHUB_REPOSITORY.git" "$ref" "$ref^{}")" ||
+             ! tag_sha="$(printf '%s\n' "$refs" | awk -v ref="$ref" '
+                 $2 == ref { direct = $1; n++ }
+                 $2 == ref "^{}" { peeled = $1; p++ }
+                 END { if (n != 1 || p > 1) exit 1; print (p ? peeled : direct) }')" ||
+             [[ "$tag_sha" != "$CANDIDATE_SHA" ]]; then
+            echo "::error::Remote release tag changed after qualification"
+            exit 1
+          fi
 
       - name: Publish distributions to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

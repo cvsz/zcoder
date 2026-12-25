@@ -49,7 +49,7 @@ jobs:
       - name: Await hosted checks on the release candidate
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python scripts/import_release_evidence.py --await --timeout-minutes 30
+        run: python scripts/import_release_evidence.py --release-tag "$RELEASE_TAG" --await --timeout-minutes 30
       - name: Enforce production qualification
         env:
           ZCODER_PITR_EVIDENCE_JSON: ${{ vars.ZCODER_PITR_EVIDENCE_JSON }}
