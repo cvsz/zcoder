@@ -15,6 +15,32 @@ env:
   CANDIDATE: 'd30579ffd4b0ef6a1726198a939ca8ee14d7a351'
 
 jobs:
+  source:
+    name: Pin source for non-publishing inspection builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.CANDIDATE }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Require the exact main commit and version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = cvsz/zcoder
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$CANDIDATE"
+          python -c "import sys; sys.path.insert(0,'scripts'); import import_release_evidence as e; e.verify_release_tag('v1.60.9'); e.resolve_candidate_sha(None)"
+
   verify:
     name: Verify exact main and import CI evidence
     runs-on: ubuntu-latest
@@ -50,8 +76,11 @@ jobs:
           retention-days: 14
 
   qualify:
-    needs: verify
+    needs: [source, verify]
+    if: always() && needs.source.result == 'success' && !cancelled()
     uses: ./.github/workflows/check-operations-v1.60.9.yml
+    with:
+      hosted_verified: ${{ needs.verify.result == 'success' }}
     secrets:
       operations_record: ${{ vars.ZCODER_PITR_EVIDENCE_JSON }}
 
@@ -59,7 +88,7 @@ jobs:
     name: Build Python Wheel & Sdist
     outputs:
       package-version: ${{ steps.version.outputs.version }}
-    needs: [verify]
+    needs: [source]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -109,7 +138,7 @@ jobs:
 
   build-linux-binary:
     name: Build Linux Standalone Binary
-    needs: [verify]
+    needs: [source]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -161,7 +190,7 @@ jobs:
 
   build-windows-binary:
     name: Build Windows Standalone Executable
-    needs: [verify]
+    needs: [source]
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
