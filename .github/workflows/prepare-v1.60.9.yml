@@ -1,0 +1,326 @@
+name: Prepare v1.60.9 without publishing
+on:
+  push:
+    branches: ['prepare/v1.60.9-d30579f']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prepare-1-60-9-d30579f
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: v1.60.9
+  CANDIDATE: 'd30579ffd4b0ef6a1726198a939ca8ee14d7a351'
+
+jobs:
+  verify:
+    name: Verify exact main and import CI evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.CANDIDATE }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Bind CI evidence to the exact main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = cvsz/zcoder
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$CANDIDATE"
+          python scripts/import_release_evidence.py --release-tag "$RELEASE_TAG"
+          test -z "$(git status --porcelain)"
+      - name: Store CI evidence separately from release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: hosted-evidence-d30579ff
+          path: docs/evidence/release-evidence-d30579ff.json
+          if-no-files-found: error
+          retention-days: 14
+
+  qualify:
+    name: Enforce production qualification without a tag
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.CANDIDATE }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: hosted-evidence-d30579ff
+          path: docs/evidence
+      - name: Check operations attestation availability
+        env:
+          PITR_CONFIGURED: ${{ vars.ZCODER_PITR_EVIDENCE_JSON != '' }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test -z "$(git status --porcelain)"
+          echo "Operations PITR variable available = $PITR_CONFIGURED"
+      - name: Enforce all gates with no exceptions
+        run: python scripts/release_gate.py --check
+        if: vars.ZCODER_PITR_EVIDENCE_JSON == ''
+      - name: Require protected verification when attestation exists
+        if: vars.ZCODER_PITR_EVIDENCE_JSON != ''
+        run: |
+          echo "::error::Use the trusted gate with the operations record in a protected context"
+          exit 1
+
+  build-python-dist:
+    name: Build Python Wheel & Sdist
+    outputs:
+      package-version: ${{ steps.version.outputs.version }}
+    needs: [verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Validate release tag
+        run: |
+          if ! [[ "${RELEASE_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([+-][A-Za-z0-9.-]+)?$ ]]; then
+            echo "::error::RELEASE_TAG '${RELEASE_TAG}' does not match required semver pattern ^v[0-9]+\.[0-9]+\.[0-9]+([+-][A-Za-z0-9.-]+)?\$"
+            exit 1
+          fi
+
+      - name: Checkout release source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.CANDIDATE }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install build tools
+        run: pip install --upgrade build==1.5.0 wheel==0.48.0
+
+      - name: Resolve Python distribution version from the release tag
+        id: version
+        run: |
+          python -I - <<'PY' >> "$GITHUB_OUTPUT"
+          import os
+          from packaging.version import Version
+
+          print("version=" + str(Version(os.environ["RELEASE_TAG"].removeprefix("v"))))
+          PY
+
+      - name: Build packages
+        run: python -m build
+
+      - name: Upload Python packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: python-dist
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  build-linux-binary:
+    name: Build Linux Standalone Binary
+    needs: [verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout release source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.CANDIDATE }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Build Linux executable
+        run: |
+          chmod +x scripts/build.sh
+          ./scripts/build.sh
+          mv dist/zcoder dist/zcoder-linux-x86_64
+
+      - name: Smoke test native version and help
+        run: |
+          python -I -c "import subprocess; p='dist/zcoder-linux-x86_64'; version=subprocess.check_output([p,'--version'],timeout=90); print(version); assert b'v1.60.9' in version; subprocess.run([p,'--help'],check=True,timeout=90,stdout=subprocess.DEVNULL)"
+
+      - name: Upload Linux binary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: binary-linux
+          path: dist/zcoder-linux-x86_64
+          if-no-files-found: error
+          retention-days: 14
+
+  build-windows-binary:
+    name: Build Windows Standalone Executable
+    needs: [verify]
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout release source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.CANDIDATE }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Build Windows executable
+        shell: cmd
+        run: |
+          call scripts\build.bat
+          if errorlevel 1 exit /b 1
+          move dist\zcoder.exe dist\zcoder-windows-x86_64.exe
+
+      - name: Smoke test native version and help
+        run: |
+          python -I -c "import subprocess; p='dist/zcoder-windows-x86_64.exe'; version=subprocess.check_output([p,'--version'],timeout=90); print(version); assert b'v1.60.9' in version; subprocess.run([p,'--help'],check=True,timeout=90,stdout=subprocess.DEVNULL)"
+
+      - name: Upload Windows binary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: binary-windows
+          path: dist/zcoder-windows-x86_64.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  stage:
+    name: Validate and stage six candidate files
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [build-python-dist, build-linux-binary, build-windows-binary]
+    steps:
+      - name: Checkout release source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.CANDIDATE }}
+          persist-credentials: false
+
+      - name: Download build artifacts separately
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: '{python-dist,binary-linux,binary-windows}'
+          path: ${{ runner.temp }}/release-inputs
+          merge-multiple: false
+
+      - name: Validate and stage release assets
+        env:
+          PACKAGE_VERSION: ${{ needs.build-python-dist.outputs.package-version }}
+        run: |
+          python3 -I - <<'PY'
+          import os
+          import re
+          import shutil
+          from pathlib import Path
+
+          version = os.environ["PACKAGE_VERSION"]
+          if not re.fullmatch(r"[0-9][a-z0-9.+]*", version):
+              raise SystemExit("Missing or invalid distribution version")
+          source = Path(os.environ["RUNNER_TEMP"]) / "release-inputs"
+          expected = {
+              "python-dist": {f"zcoder-{version}-py3-none-any.whl", f"zcoder-{version}.tar.gz"},
+              "binary-linux": {"zcoder-linux-x86_64"},
+              "binary-windows": {"zcoder-windows-x86_64.exe"},
+          }
+          target = Path("release-assets")
+          target.mkdir()
+          for artifact, names in expected.items():
+              folder = source / artifact
+              if folder.is_symlink() or {p.name for p in folder.iterdir()} != names:
+                  raise SystemExit(f"Unexpected or missing files in {artifact}")
+              for name in names:
+                  path = folder / name
+                  if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+                      raise SystemExit(f"Invalid release file: {name}")
+                  shutil.copyfile(path, target / name)
+          PY
+
+      - name: Generate SBOM for release assets
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: release-assets
+          format: spdx-json
+          output-file: release-assets/sbom.spdx.json
+          upload-artifact: false
+          artifact-name: candidate-sbom-spdx
+          upload-release-assets: false
+
+      - name: Generate checksums
+        run: |
+          set -euo pipefail
+          cd release-assets
+          shopt -s dotglob
+          files=(./*)
+          if [[ ${#files[@]} -ne 5 || ! -f sbom.spdx.json || ! -s sbom.spdx.json || -L sbom.spdx.json ]]; then
+            echo "::error::Expected four build files and a non-empty SBOM"
+            exit 1
+          fi
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          sha256sum --check --strict SHA256SUMS.txt
+
+      - name: Verify package metadata, native formats and SPDX
+        run: |
+          cd release-assets
+          python3 -I - <<'PY'
+          import json, tarfile, zipfile
+          from email.parser import BytesParser
+          from pathlib import Path
+
+          assert len(list(Path(".").iterdir())) == 6
+          with zipfile.ZipFile("zcoder-1.60.9-py3-none-any.whl") as wheel:
+              assert wheel.testzip() is None
+              meta = wheel.read("zcoder-1.60.9.dist-info/METADATA")
+          with tarfile.open("zcoder-1.60.9.tar.gz") as sdist:
+              source = sdist.extractfile("zcoder-1.60.9/PKG-INFO").read()
+          for data in (meta, source):
+              info = BytesParser().parsebytes(data)
+              assert info["Name"] == "zcoder" and info["Version"] == "1.60.9"
+          with open("zcoder-linux-x86_64", "rb") as f:
+              header = f.read(20)
+              assert header.startswith(b"\x7fELF\x02") and header[18:20] == b"\x3e\x00"
+          with open("zcoder-windows-x86_64.exe", "rb") as f:
+              assert f.read(2) == b"MZ"
+              f.seek(60)
+              f.seek(int.from_bytes(f.read(4), "little"))
+              assert f.read(6) == b"PE\0\0\x64\x86"
+          sbom = json.loads(Path("sbom.spdx.json").read_text())
+          assert sbom["spdxVersion"].startswith("SPDX-") and sbom["SPDXID"] == "SPDXRef-DOCUMENT"
+          print("SPDX", sbom["spdxVersion"], "package count", len(sbom.get("packages", [])))
+          for path in sorted(Path(".").iterdir()):
+              print(path.name, path.stat().st_size)
+          PY
+          sha256sum --check --strict SHA256SUMS.txt
+          sha256sum ./*
+      - name: Save pre-release files for inspection only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: zcoder-v1.60.9-candidate-d30579ff
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
