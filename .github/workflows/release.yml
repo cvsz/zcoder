@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 env:
@@ -57,6 +57,8 @@ jobs:
 
   build-python-dist:
     name: Build Python Wheel & Sdist
+    outputs:
+      package-version: ${{ steps.version.outputs.version }}
     needs: [qualify-release]
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -83,6 +85,16 @@ jobs:
 
       - name: Install build tools
         run: pip install --upgrade build==1.5.0 wheel==0.48.0
+
+      - name: Resolve Python distribution version from the release tag
+        id: version
+        run: |
+          python -I - <<'PY' >> "$GITHUB_OUTPUT"
+          import os
+          from packaging.version import Version
+
+          print("version=" + str(Version(os.environ["RELEASE_TAG"].removeprefix("v"))))
+          PY
 
       - name: Build packages
         run: python -m build
@@ -178,11 +190,44 @@ jobs:
           ref: ${{ env.RELEASE_TAG }}
           persist-credentials: false
 
-      - name: Download all artifacts
+      - name: Download build artifacts separately
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          path: release-assets
-          merge-multiple: true
+          pattern: '{python-dist,binary-linux,binary-windows}'
+          path: ${{ runner.temp }}/release-inputs
+          merge-multiple: false
+
+      - name: Validate and stage release assets
+        env:
+          PACKAGE_VERSION: ${{ needs.build-python-dist.outputs.package-version }}
+        run: |
+          python3 -I - <<'PY'
+          import os
+          import re
+          import shutil
+          from pathlib import Path
+
+          version = os.environ["PACKAGE_VERSION"]
+          if not re.fullmatch(r"[0-9][a-z0-9.+]*", version):
+              raise SystemExit("Missing or invalid distribution version")
+          source = Path(os.environ["RUNNER_TEMP"]) / "release-inputs"
+          expected = {
+              "python-dist": {f"zcoder-{version}-py3-none-any.whl", f"zcoder-{version}.tar.gz"},
+              "binary-linux": {"zcoder-linux-x86_64"},
+              "binary-windows": {"zcoder-windows-x86_64.exe"},
+          }
+          target = Path("release-assets")
+          target.mkdir()
+          for artifact, names in expected.items():
+              folder = source / artifact
+              if folder.is_symlink() or {p.name for p in folder.iterdir()} != names:
+                  raise SystemExit(f"Unexpected or missing files in {artifact}")
+              for name in names:
+                  path = folder / name
+                  if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+                      raise SystemExit(f"Invalid release file: {name}")
+                  shutil.copyfile(path, target / name)
+          PY
 
       - name: Generate SBOM for release assets
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
@@ -195,9 +240,16 @@ jobs:
 
       - name: Generate checksums
         run: |
+          set -euo pipefail
           cd release-assets
-          sha256sum ./* > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+          shopt -s dotglob
+          files=(./*)
+          if [[ ${#files[@]} -ne 5 || ! -f sbom.spdx.json || ! -s sbom.spdx.json || -L sbom.spdx.json ]]; then
+            echo "::error::Expected four build files and a non-empty SBOM"
+            exit 1
+          fi
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          sha256sum --check --strict SHA256SUMS.txt
 
       - name: Attest release provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
@@ -209,6 +261,7 @@ jobs:
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           files: release-assets/*
+          fail_on_unmatched_files: true
           generate_release_notes: true
           draft: false
           prerelease: false
