@@ -20,3 +20,11 @@ a773576df4e6dd6a3156ff8f2919a5d58e0ae263:pyproject.toml:generic-api-key:66
 19e93c9b181a8f2ca47ec7ec0db7819ad31f4b4e:tests/test_upgrade12_product_suite.py:generic-api-key:122
 19e93c9b181a8f2ca47ec7ec0db7819ad31f4b4e:tests/test_upgrade14_localai_suite.py:generic-api-key:62
 910dd851d81962b7685d7a5fd80de097fe92d123:IMPLEMENTATION_PLAN.md:generic-api-key:6
+
+# Historical GPG signing-key references in the implementation plan and audit reports.
+# Scope each exception to the reviewed commit, path, rule and line.
+28b51e3a3f0b8014e3356cb9f9be28be4829eb48:IMPLEMENTATION_PLAN.md:generic-api-key:6
+6c14ddd54efd01fabd676eefe4f446e66b117af5:FINAL-REPORT.md:generic-api-key:204
+d7740e5d8031d24f4f83ef22b5388858f795d191:Final-Report.md:generic-api-key:197
+1f4de64a308495ee5fb6ee23e878d9cf93967d7e:FINAL-REPORT.md:generic-api-key:204
+67a87d2c52350e4aebf4b2b6e3aecfab153e07dc:FINAL-REPORT.md:generic-api-key:204

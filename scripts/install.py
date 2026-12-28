@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess  # nosec B404  # fixed local installer argv, no shell
 import sys
+import tomllib
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -136,7 +137,16 @@ def _build(args: argparse.Namespace, invocation_dir: Path) -> None:
 
     python = _ensure_venv(build_venv)
     _run(python, "-m", "pip", "install", "--upgrade", "pip")
-    _run(python, "-m", "pip", "install", "-e", PROJECT_ROOT, "pyinstaller")
+    # PyInstaller imports the plugin package while collecting submodules.
+    lock = tomllib.loads((PROJECT_ROOT / "uv.lock").read_text(encoding="utf-8"))
+    pins = []
+    for name in ("pydantic", "pyyaml"):
+        versions = {p["version"] for p in lock["package"] if p["name"] == name}
+        if len(versions) != 1:
+            raise InstallError(f"Expected one locked version for {name} in uv.lock")
+        pins.append(f"{name}=={versions.pop()}")
+    _run(python, "-m", "pip", "install", "-e", PROJECT_ROOT, "pyinstaller", *pins)
+    _run(python, "-I", "-c", "import zcoder.agent.plugin")
     _run(
         python,
         "-m",
