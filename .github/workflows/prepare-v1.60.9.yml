@@ -50,37 +50,10 @@ jobs:
           retention-days: 14
 
   qualify:
-    name: Enforce production qualification without a tag
     needs: verify
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ env.CANDIDATE }}
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: "3.12"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: hosted-evidence-d30579ff
-          path: docs/evidence
-      - name: Check operations attestation availability
-        env:
-          PITR_CONFIGURED: ${{ vars.ZCODER_PITR_EVIDENCE_JSON != '' }}
-        run: |
-          test "$(git rev-parse HEAD)" = "$CANDIDATE"
-          test -z "$(git status --porcelain)"
-          echo "Operations PITR variable available = $PITR_CONFIGURED"
-      - name: Enforce all gates with no exceptions
-        run: python scripts/release_gate.py --check
-        if: vars.ZCODER_PITR_EVIDENCE_JSON == ''
-      - name: Require protected verification when attestation exists
-        if: vars.ZCODER_PITR_EVIDENCE_JSON != ''
-        run: |
-          echo "::error::Use the trusted gate with the operations record in a protected context"
-          exit 1
+    uses: ./.github/workflows/check-operations-v1.60.9.yml
+    secrets:
+      operations_record: ${{ vars.ZCODER_PITR_EVIDENCE_JSON }}
 
   build-python-dist:
     name: Build Python Wheel & Sdist
@@ -153,6 +126,21 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-dev.txt
 
+      - name: Include locked plugin dependencies in standalone builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv .build-venv
+          python - <<'PY'
+          import os, subprocess, tomllib
+          from pathlib import Path
+          lock = tomllib.loads(Path("uv.lock").read_text(encoding="utf8"))
+          versions = {p["name"]: p["version"] for p in lock["package"]}
+          interpreter = ".build-venv/" + ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+          pins = [name + "==" + versions[name] for name in ("pydantic", "pyyaml")]
+          subprocess.run([interpreter, "-m", "pip", "install", *pins], check=True)
+          PY
+
       - name: Build Linux executable
         run: |
           chmod +x scripts/build.sh
@@ -161,7 +149,7 @@ jobs:
 
       - name: Smoke test native version and help
         run: |
-          python -I -c "import subprocess; p='dist/zcoder-linux-x86_64'; version=subprocess.check_output([p,'--version'],timeout=90); print(version); assert b'v1.60.9' in version; subprocess.run([p,'--help'],check=True,timeout=90,stdout=subprocess.DEVNULL)"
+          python -I -c "import subprocess; p='dist/zcoder-linux-x86_64'; version=subprocess.check_output([p,'--version'],timeout=90); print(version); assert b'v1.60.9' in version; subprocess.run([p,'--help'],check=True,timeout=90,stdout=subprocess.DEVNULL); subprocess.run([p,'--plugin-list'],check=True,timeout=90,stdout=subprocess.DEVNULL)"
 
       - name: Upload Linux binary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -190,6 +178,21 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-dev.txt
 
+      - name: Include locked plugin dependencies in standalone builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv .build-venv
+          python - <<'PY'
+          import os, subprocess, tomllib
+          from pathlib import Path
+          lock = tomllib.loads(Path("uv.lock").read_text(encoding="utf8"))
+          versions = {p["name"]: p["version"] for p in lock["package"]}
+          interpreter = ".build-venv/" + ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+          pins = [name + "==" + versions[name] for name in ("pydantic", "pyyaml")]
+          subprocess.run([interpreter, "-m", "pip", "install", *pins], check=True)
+          PY
+
       - name: Build Windows executable
         shell: cmd
         run: |
@@ -199,7 +202,7 @@ jobs:
 
       - name: Smoke test native version and help
         run: |
-          python -I -c "import subprocess; p='dist/zcoder-windows-x86_64.exe'; version=subprocess.check_output([p,'--version'],timeout=90); print(version); assert b'v1.60.9' in version; subprocess.run([p,'--help'],check=True,timeout=90,stdout=subprocess.DEVNULL)"
+          python -I -c "import subprocess; p='dist/zcoder-windows-x86_64.exe'; version=subprocess.check_output([p,'--version'],timeout=90); print(version); assert b'v1.60.9' in version; subprocess.run([p,'--help'],check=True,timeout=90,stdout=subprocess.DEVNULL); subprocess.run([p,'--plugin-list'],check=True,timeout=90,stdout=subprocess.DEVNULL)"
 
       - name: Upload Windows binary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

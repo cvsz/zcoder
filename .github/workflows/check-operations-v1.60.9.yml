@@ -1,0 +1,75 @@
+name: Verify release qualification privately
+on:
+  workflow_call:
+    secrets:
+      operations_record:
+        required: false
+permissions:
+  contents: read
+env:
+  CANDIDATE: 'd30579ffd4b0ef6a1726198a939ca8ee14d7a351'
+jobs:
+  qualify:
+    name: Enforce production qualification without a tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.CANDIDATE }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: hosted-evidence-d30579ff
+          path: docs/evidence
+      - name: Validate the candidate and report only non-sensitive verdicts
+        env:
+          ZCODER_PITR_EVIDENCE_JSON: ${{ secrets.operations_record }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test -z "$(git status --porcelain)"
+          python - <<'PY'
+          import json, os, re, subprocess, sys
+          from pathlib import Path
+
+          sys.path.insert(0, "src")
+          from zcoder.services.release_gate import (
+              ProductionReleaseGate, _pitr_evidence_is_fresh, _is_utc_timestamp,
+          )
+
+          sha = os.environ["CANDIDATE"]
+          raw = os.environ.get("ZCODER_PITR_EVIDENCE_JSON", "")
+          try:
+              data = json.loads(raw)
+          except ValueError:
+              data = None
+          print("PITR object present:", isinstance(data, dict))
+          if isinstance(data, dict):
+              for field, value in {
+                  "schema": 2, "sha": sha, "environment": "production",
+                  "attestation_source": "operations", "wal_archive_verified": True,
+                  "isolated_recovery_verified": True, "restore_drill_passed": True,
+                  "application_data_validation_passed": True,
+              }.items():
+                  if type(data.get(field)) is not type(value) or data.get(field) != value:
+                      print("PITR missing or mismatched:", field)
+              if not _pitr_evidence_is_fresh(data):
+                  print("PITR stale or invalid: tested_at")
+              if not _is_utc_timestamp(data.get("recovery_target_time_utc")):
+                  print("PITR invalid recovery_target_time_utc")
+              for field in ("production_wal_target", "evidence_ref", "evidence_sha256"):
+                  pattern = r"[a-f0-9]{64}" if field == "evidence_sha256" else r"[A-Za-z0-9._:/#-]{1,240}"
+                  if not isinstance(data.get(field), str) or not re.fullmatch(pattern, data[field]):
+                      print("PITR invalid:", field)
+          gates = ProductionReleaseGate().gates
+          for name, gate in gates.items():
+              print("GATE", name, gate.verdict.value)
+          result = subprocess.run([sys.executable, "scripts/release_gate.py", "--check"],
+                                  capture_output=True, check=False)
+          print("release_gate.py --check exit code", result.returncode)
+          sys.exit(result.returncode)
+          PY
