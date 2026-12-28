@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import stat
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -89,7 +90,12 @@ def test_build_passes_custom_output_without_deletion(tmp_path, monkeypatch):
 
     monkeypatch.setattr(installer, "_run", record)
     installer._build(args, tmp_path)
-    pyinstaller = commands[2]
+    lock = tomllib.loads((INSTALLER_PATH.parents[1] / "uv.lock").read_text(encoding="utf-8"))
+    for name in ("pydantic", "pyyaml"):
+        version = next(p["version"] for p in lock["package"] if p["name"] == name)
+        assert f"{name}=={version}" in commands[1]
+    assert commands[2][-3:] == ("-I", "-c", "import zcoder.agent.plugin")
+    pyinstaller = commands[3]
     assert "--distpath" in pyinstaller
     assert pyinstaller[pyinstaller.index("--distpath") + 1] == str(dist)
     assert commands[-1] == (
