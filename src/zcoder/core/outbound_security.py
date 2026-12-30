@@ -29,7 +29,9 @@ def _require_global_address(address: str, *, hostname: str) -> None:
         for embedded in embedded_addresses:
             if embedded is not None:
                 _require_global_address(str(embedded), hostname=hostname)
-    if not ip.is_global:
+    # is_global also includes multicast and legacy IPv6 site-local addresses.
+    # Outbound HTTP connections must only be made to public unicast addresses.
+    if not ip.is_global or ip.is_multicast or (isinstance(ip, ipaddress.IPv6Address) and ip.is_site_local):
         raise ValueError(f"Outbound URL host '{hostname}' resolves to a non-public address")
 
 
