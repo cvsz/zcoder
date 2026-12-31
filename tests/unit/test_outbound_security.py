@@ -100,3 +100,20 @@ def test_external_url_rejects_mixed_public_and_non_unicast_dns(monkeypatch, fami
 
     with pytest.raises(ValueError, match="non-public"):
         validate_external_http_url("https://mixed.example/model.gguf")
+
+
+@pytest.mark.parametrize(
+    "address",
+    ["::93.184.216.34", "4000::1", "8000::1", "64:ff9b:1::5db8:d822"],
+)
+def test_external_url_rejects_reserved_ipv6(address):
+    with pytest.raises(ValueError, match="non-public"):
+        validate_external_http_url(f"http://[{address}]/data")
+
+
+@pytest.mark.parametrize(
+    "address",
+    ["2001:4860::1", "::ffff:93.184.216.34", "64:ff9b::5db8:d822"],
+)
+def test_external_url_accepts_explicit_public_ipv6(address):
+    assert validate_external_http_url(f"http://[{address}]/data") is None

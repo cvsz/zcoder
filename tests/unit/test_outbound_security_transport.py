@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import urllib.request
 
+import pytest
+
 import zcoder.core.outbound_security as outbound_security
 
 
@@ -208,3 +210,50 @@ def test_safe_external_urlopen_connects_to_pinned_ip(monkeypatch) -> None:
         thread.join(timeout=2)
 
     assert connected_to == [("93.184.216.34", port)]
+
+
+def test_reserved_ipv6_dns_answer_never_connects(monkeypatch) -> None:
+    import socket
+
+    def fake_getaddrinfo(host, port, *, type):
+        return [
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2001:4860::1", port, 0, 0)),
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("4000::1", port, 0, 0)),
+        ]
+
+    def unexpected_connect(*args, **kwargs):
+        raise AssertionError("reserved IPv6 answer must not reach the transport")
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(socket, "create_connection", unexpected_connect)
+    req = urllib.request.Request("http://public.example/data")
+    with pytest.raises(ValueError, match="non-public"):
+        outbound_security.safe_external_urlopen(req, timeout=3)
+
+
+def test_validated_ipv6_dns_answer_pins_connection(monkeypatch) -> None:
+    import socket
+
+    def fake_getaddrinfo(host, port, *, type):
+        return [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("64:ff9b::5db8:d822", port, 0, 0))]
+
+    captured = []
+    expected = object()
+
+    def fake_connect(address, timeout, source_address):
+        captured.append(address)
+        return expected
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(socket, "create_connection", fake_connect)
+    handler = outbound_security._PinnedHTTPHandler()
+
+    def fake_do_open(factory, req, **kwargs):
+        connection = factory("public.example:80", timeout=3)
+        connection.connect()
+        assert connection.sock is expected
+        return expected
+
+    monkeypatch.setattr(handler, "do_open", fake_do_open)
+    assert handler.http_open(urllib.request.Request("http://public.example/data")) is expected
+    assert captured == [("64:ff9b::5db8:d822", 80)]

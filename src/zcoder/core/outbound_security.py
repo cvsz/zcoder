@@ -17,18 +17,31 @@ from typing import Any, cast
 
 from zcoder.core.provider_policy import enforce_outbound_url_policy
 
+_IPV6_GLOBAL_UNICAST = ipaddress.IPv6Network("2000::/3")
+_IPV6_NAT64_WELL_KNOWN = ipaddress.IPv6Network("64:ff9b::/96")
+
 
 def _require_global_address(address: str, *, hostname: str) -> None:
     ip = ipaddress.ip_address(address)
     if isinstance(ip, ipaddress.IPv6Address):
         embedded_addresses = [ip.ipv4_mapped, ip.sixtofour]
-        if ip in ipaddress.ip_network("64:ff9b::/96"):
+        if ip in _IPV6_NAT64_WELL_KNOWN:
             embedded_addresses.append(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF))
         if ip.teredo is not None:
             embedded_addresses.extend(ip.teredo)
         for embedded in embedded_addresses:
             if embedded is not None:
                 _require_global_address(str(embedded), hostname=hostname)
+        # is_global alone can admit reserved IPv6 ranges, including obsolete
+        # IPv4-compatible addresses. Permit global-unicast space and only the
+        # two explicit non-global-prefix representations checked above.
+        # The well-known NAT64 prefix is itself marked reserved by ipaddress.
+        if (
+            ip.ipv4_mapped is None
+            and ip not in _IPV6_NAT64_WELL_KNOWN
+            and (ip not in _IPV6_GLOBAL_UNICAST or ip.is_reserved)
+        ):
+            raise ValueError(f"Outbound URL host '{hostname}' resolves to a non-public address")
     # is_global also includes multicast and legacy IPv6 site-local addresses.
     # Outbound HTTP connections must only be made to public unicast addresses.
     if not ip.is_global or ip.is_multicast or (isinstance(ip, ipaddress.IPv6Address) and ip.is_site_local):
