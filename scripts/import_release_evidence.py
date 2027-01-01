@@ -10,7 +10,8 @@ This importer collects that evidence:
 2. Fetches GitHub check runs for the exact HEAD SHA and requires every
    release-relevant check to be completed with a successful conclusion.
 3. Writes a JSON evidence record under ``docs/evidence/`` bound to the
-   candidate SHA.
+   candidate SHA. The record is not signed; the authority is the trusted
+   workflow's fresh GitHub API read, not a standalone JSON file.
 
 Usage:
     python scripts/import_release_evidence.py            # current HEAD
@@ -64,6 +65,35 @@ REQUIRED_CHECKS: tuple[str, ...] = (
 )
 
 
+# GitHub Actions emits the check records, but their names alone are not
+# authority. Bind each release-relevant name to its canonical workflow path.
+_ACTIONS_APP_ID = 15368
+# A closed PR's provider run can lose its pull_requests association. Only
+# this reviewed, two-step pinned workflow can use the historical checkout
+# proof fallback; a changed workflow requires fresh provider PR metadata.
+_DEPENDENCY_WORKFLOW_BLOB = "92f82848aaec100004c9cff6b8e929a780ac54bf"
+_CHECKOUT_GROUP = "##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+_DEPENDENCY_GROUP = "##[group]Run actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec"
+
+_EXPECTED_WORKFLOW_PATHS = {
+    "lint": ".github/workflows/ci.yml",
+    "security": ".github/workflows/ci.yml",
+    "test (3.12)": ".github/workflows/ci.yml",
+    "test (3.13)": ".github/workflows/ci.yml",
+    "docker-build": ".github/workflows/ci.yml",
+    "Analyze Python Code Security": ".github/workflows/codeql.yml",
+    "Bandit and pip-audit": ".github/workflows/security-scan.yml",
+    "Dependency Review & Vulnerability Check": ".github/workflows/dependency-review.yml",
+    "Gitleaks secret scan": ".github/workflows/security-scan.yml",
+    "actionlint workflows": ".github/workflows/security-scan.yml",
+    "Helm v3.21.3 Lint & Template Check": ".github/workflows/helm-lint.yml",
+    "Package Helm Chart & Checksums": ".github/workflows/helm-lint.yml",
+    "Validate TypeScript SDK & Types": ".github/workflows/sdk-check.yml",
+    "lock-check": ".github/workflows/reproducibility.yml",
+    "sync-locked": ".github/workflows/reproducibility.yml",
+}
+
+
 class EvidenceImportError(Exception):
     """Raised when release evidence cannot be imported (fail-closed)."""
 
@@ -88,7 +118,7 @@ def resolve_candidate_sha(requested: str | None) -> str:
     else:
         sha = _run_git("rev-parse", "--verify", "HEAD")
     head = _run_git("rev-parse", "HEAD")
-    if requested is None and sha != head:
+    if sha != head:
         raise EvidenceImportError("candidate SHA does not match HEAD")
     dirty = subprocess.run(  # nosec B603  # resolved git argv, no shell
         [GIT_BIN, "status", "--porcelain"],
@@ -97,6 +127,8 @@ def resolve_candidate_sha(requested: str | None) -> str:
         text=True,
         check=False,
     )
+    if dirty.returncode != 0:
+        raise EvidenceImportError("working tree status unavailable")
     if dirty.stdout.strip():
         raise EvidenceImportError("working tree is dirty — commit or stash before importing evidence")
     return sha
@@ -124,8 +156,7 @@ def verify_version_integrity() -> dict[str, str]:
     ]
     if invalid:
         raise EvidenceImportError(
-            "version mismatch: "
-            f"{', '.join(invalid)} must derive from importlib.metadata.version(\"zcoder\")"
+            f'version mismatch: {", ".join(invalid)} must derive from importlib.metadata.version("zcoder")'
         )
 
     return {
@@ -189,6 +220,203 @@ def verify_release_tag(tag: str) -> str:
     return version
 
 
+def _get_github_json(path: str) -> dict[str, Any]:
+    result = subprocess.run(  # nosec B603 B607
+        ["gh", "api", path], capture_output=True, text=True, check=False
+    )
+    if result.returncode != 0:
+        raise EvidenceImportError("GitHub provenance evidence unavailable")
+    try:
+        data = json.loads(result.stdout)
+    except json.JSONDecodeError as exc:
+        raise EvidenceImportError("invalid GitHub provenance evidence") from exc
+    if not isinstance(data, dict):
+        raise EvidenceImportError("invalid GitHub provenance evidence")
+    return data
+
+
+def _commit_tree(repo: str, sha: str) -> str:
+    record = _get_github_json(f"repos/{repo}/git/commits/{sha}")
+    tree = record.get("tree")
+    if record.get("sha") != sha or not isinstance(tree, dict):
+        raise EvidenceImportError("commit tree evidence not bound to candidate")
+    tree_sha = tree.get("sha")
+    if not isinstance(tree_sha, str) or not re.fullmatch(r"[a-f0-9]{40}", tree_sha):
+        raise EvidenceImportError("invalid commit tree identity")
+    return tree_sha
+
+
+def _first_parent(repo: str, sha: str) -> str:
+    record = _get_github_json(f"repos/{repo}/git/commits/{sha}")
+    parents = record.get("parents")
+    if record.get("sha") != sha or not isinstance(parents, list) or not parents:
+        raise EvidenceImportError("candidate first-parent evidence unavailable")
+    parent = parents[0].get("sha")
+    if not isinstance(parent, str) or not re.fullmatch(r"[a-f0-9]{40}", parent):
+        raise EvidenceImportError("invalid candidate first-parent identity")
+    return parent
+
+
+def _historical_checkout_proof(
+    repo: str, source: str, base: str, tree: str, number: int, run: dict[str, Any]
+) -> str | None:
+    """Recover deleted PR association only for the verified pinned workflow."""
+    if run.get("status") != "completed":
+        return None
+    for sha in (source, base):
+        response = _get_github_json(
+            f"repos/{repo}/contents/.github/workflows/dependency-review.yml?ref={sha}"
+        )
+        if response.get("sha") != _DEPENDENCY_WORKFLOW_BLOB:
+            return None
+    job_id = run.get("id")
+    if not isinstance(job_id, int):
+        return None
+    # The verified job steps come from the provider, not from local JSON.
+    steps = run.get("workflow_job_steps") or []
+    checkout = [step for step in steps if step.get("name") == "Checkout repository"]
+    dependency = [step for step in steps if step.get("name") == "Dependency Review"]
+    if len(checkout) != 1 or len(dependency) != 1:
+        return None
+    first, second = checkout[0], dependency[0]
+    if first.get("conclusion") != "success" or first.get("number") != 2 or second.get("number") != 3:
+        return None
+    start, finish = first.get("started_at"), first.get("completed_at")
+    if not isinstance(start, str) or not isinstance(finish, str):
+        return None
+    logs = subprocess.run(  # nosec B603 B607
+        ["gh", "api", f"repos/{repo}/actions/jobs/{job_id}/logs"], capture_output=True, text=True, check=False
+    )
+    if logs.returncode != 0:
+        return None
+    lines = [line.split(" ", 1) for line in logs.stdout.splitlines() if " " in line]
+    groups = [i for i, (_, message) in enumerate(lines) if message == _CHECKOUT_GROUP]
+    ends = [i for i, (_, message) in enumerate(lines) if message == _DEPENDENCY_GROUP]
+    if len(groups) != 1 or len(ends) != 1 or groups[0] >= ends[0]:
+        return None
+    # The checkout group's provider step has second-resolution boundaries.
+    section = [
+        message for time, message in lines[groups[0] : ends[0]] if start[:19] <= time[:19] <= finish[:19]
+    ]
+    fetch = re.compile(
+        r"\[command\]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune "
+        r"--no-recurse-submodules --depth=1 origin \+([a-f0-9]{40}):refs/remotes/pull/([1-9][0-9]*)/merge"
+    )
+    matches = [(index, match) for index, line in enumerate(section) if (match := fetch.fullmatch(line))]
+    if len(matches) != 1 or int(matches[0][1].group(2)) != number:
+        return None
+    index, match = matches[0]
+    merge = match.group(1)
+    head_line = re.compile(rf"HEAD is now at ([a-f0-9]{{7,40}}) Merge {source} into {base}")
+    head_matches = [item for line in section[index + 1 :] if (item := head_line.fullmatch(line))]
+    checkout_command = f"[command]/usr/bin/git checkout --progress --force refs/remotes/pull/{number}/merge"
+    if (
+        len(head_matches) != 1
+        or not merge.startswith(head_matches[0].group(1))
+        or section[index + 1 :].count(checkout_command) != 1
+    ):
+        return None
+    # The log does not establish commit content. Read immutable provider
+    # commit tree and both parents to bind the checkout to the actual merge.
+    record = _get_github_json(f"repos/{repo}/git/commits/{merge}")
+    if (
+        record.get("sha") != merge
+        or (record.get("tree") or {}).get("sha") != tree
+        or [parent.get("sha") for parent in record.get("parents", [])] != [base, source]
+    ):
+        return None
+    return merge
+
+
+def _dependency_context(
+    repo: str, source: str, base: str, tree: str, number: int, run: dict[str, Any]
+) -> dict[str, Any] | None:
+    prs = run.get("workflow_pull_requests")
+    if not isinstance(prs, list):
+        return None
+    if prs:
+        if len(prs) != 1:
+            return None
+        pr = prs[0]
+        if (
+            pr.get("number") != number
+            or (pr.get("head") or {}).get("sha") != source
+            or (pr.get("base") or {}).get("sha") != base
+            or (pr.get("base") or {}).get("ref") != "main"
+        ):
+            return None
+        return {"dependency_context": "provider-pr-metadata"}
+    merge = _historical_checkout_proof(repo, source, base, tree, number, run)
+    return {"dependency_context": "verified-pinned-checkout", "checked_merge_sha": merge} if merge else None
+
+
+def _verified_action_checks(repo: str, sha: str, runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Authenticate check identity against GitHub Actions run and actual job."""
+    verified: list[dict[str, Any]] = []
+    run_cache: dict[int, dict[str, Any]] = {}
+    jobs_cache: dict[int, list[dict[str, Any]]] = {}
+    prefix = f"https://github.com/{repo}/actions/runs/"
+    for check in runs:
+        name = check.get("name")
+        expected_path = _EXPECTED_WORKFLOW_PATHS.get(name, "")
+        app = check.get("app") or {}
+        if not expected_path or app.get("id") != _ACTIONS_APP_ID or app.get("slug") != "github-actions":
+            continue
+        detail = check.get("details_url") or ""
+        match = re.fullmatch(re.escape(prefix) + r"([1-9][0-9]*)/job/([1-9][0-9]*)", detail)
+        if not match or check.get("head_sha") != sha:
+            continue
+        run_id, job_id = map(int, match.groups())
+        if check.get("id") != job_id:
+            continue
+        if run_id not in run_cache:
+            run_cache[run_id] = _get_github_json(f"repos/{repo}/actions/runs/{run_id}")
+        run = run_cache[run_id]
+        event = "pull_request" if name == "Dependency Review & Vulnerability Check" else "push"
+        if (
+            run.get("id") != run_id
+            or run.get("path") != expected_path
+            or (run.get("repository") or {}).get("full_name") != repo
+            or run.get("head_sha") != sha
+            or run.get("event") != event
+            or run.get("check_suite_id") != (check.get("check_suite") or {}).get("id")
+            or not isinstance(run.get("workflow_id"), int)
+            or not isinstance(run.get("run_number"), int)
+        ):
+            continue
+        if run_id not in jobs_cache:
+            payload = _get_github_json(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100")
+            jobs = payload.get("jobs")
+            if not isinstance(jobs, list) or payload.get("total_count", len(jobs)) > len(jobs):
+                raise EvidenceImportError("incomplete workflow job evidence")
+            jobs_cache[run_id] = jobs
+        job = next((item for item in jobs_cache[run_id] if item.get("id") == job_id), None)
+        if (
+            job is None
+            or job.get("name") != name
+            or job.get("run_id") != run_id
+            or job.get("head_sha") != sha
+            or job.get("check_run_url") != f"https://api.github.com/repos/{repo}/check-runs/{job_id}"
+            or not isinstance(job.get("run_attempt"), int)
+        ):
+            continue
+        verified.append(
+            {
+                **check,
+                "status": job.get("status"),
+                "conclusion": job.get("conclusion"),
+                "workflow_id": run["workflow_id"],
+                "workflow_path": expected_path,
+                "run_number": run["run_number"],
+                "run_attempt": job["run_attempt"],
+                "run_id": run_id,
+                "workflow_pull_requests": run.get("pull_requests"),
+                "workflow_job_steps": job.get("steps"),
+            }
+        )
+    return verified
+
+
 def fetch_check_runs(sha: str) -> list[dict[str, Any]]:
     """Fetch completed GitHub check runs bound to the candidate SHA."""
     repo = os.environ.get("GITHUB_REPOSITORY") or _repo_slug()
@@ -196,7 +424,7 @@ def fetch_check_runs(sha: str) -> list[dict[str, Any]]:
         [
             "gh",
             "api",
-            f"repos/{repo}/commits/{sha}/check-runs?filter=latest&per_page=100",
+            f"repos/{repo}/commits/{sha}/check-runs?filter=all&per_page=100",
             "--paginate",
             "--slurp",
         ],
@@ -218,8 +446,12 @@ def fetch_check_runs(sha: str) -> list[dict[str, Any]]:
     for run in runs:
         if not run.get("name") or run.get("head_sha") != sha:
             raise EvidenceImportError("check-run evidence not bound to candidate SHA")
-    if not any(run.get("name") == "Dependency Review & Vulnerability Check" for run in runs):
-        runs.append(_dependency_review_for_merge(repo, sha))
+    # A PR check on this SHA is not itself a proof about this merged
+    # candidate; always bind dependency evidence to its actual merged PR.
+    runs = _verified_action_checks(
+        repo, sha, [run for run in runs if run.get("name") != "Dependency Review & Vulnerability Check"]
+    )
+    runs.append(_dependency_review_for_merge(repo, sha))
     return runs
 
 
@@ -246,14 +478,31 @@ def _dependency_review_for_merge(repo: str, sha: str) -> dict[str, Any]:
         pull = merged[0]
         source_sha = pull["head"]["sha"]
         pull_url = pull["html_url"]
+        number = pull["number"]
+        pr_base_sha = pull["base"]["sha"]
+        if (
+            not isinstance(number, int)
+            or number <= 0
+            or pull["base"]["ref"] != "main"
+            or not isinstance(source_sha, str)
+            or not re.fullmatch(r"[a-f0-9]{40}", source_sha)
+        ):
+            raise ValueError("candidate does not identify a merged main PR")
     except (json.JSONDecodeError, AttributeError, KeyError, TypeError, ValueError) as exc:
         raise EvidenceImportError(f"invalid merged pull-request evidence: {exc}") from exc
 
+    candidate_tree = _commit_tree(repo, sha)
+    if _commit_tree(repo, source_sha) != candidate_tree:
+        raise EvidenceImportError("merged pull-request source tree does not match candidate tree")
+
+    base = _first_parent(repo, sha)
+    if pr_base_sha != base:
+        raise EvidenceImportError("merged pull request base does not match candidate first parent")
     checks = subprocess.run(  # nosec B603 B607  # fixed argv, gh resolved from PATH, no shell
         [
             "gh",
             "api",
-            f"repos/{repo}/commits/{source_sha}/check-runs?filter=latest&per_page=100",
+            f"repos/{repo}/commits/{source_sha}/check-runs?filter=all&per_page=100",
             "--paginate",
             "--slurp",
         ],
@@ -270,23 +519,30 @@ def _dependency_review_for_merge(repo: str, sha: str) -> dict[str, Any]:
         runs = [run for page in pages for run in page.get("check_runs", [])]
     except (json.JSONDecodeError, AttributeError, TypeError) as exc:
         raise EvidenceImportError(f"invalid pull-request check evidence: {exc}") from exc
+    runs = _verified_action_checks(repo, source_sha, runs)
     review_runs = [
         run
         for run in runs
-        if run.get("name") == "Dependency Review & Vulnerability Check"
-        and run.get("head_sha") == source_sha
-        and run.get("status") == "completed"
+        if run.get("name") == "Dependency Review & Vulnerability Check" and run.get("head_sha") == source_sha
     ]
-    if not review_runs:
+    bound_runs = []
+    for run in review_runs:
+        context = _dependency_context(repo, source_sha, base, candidate_tree, number, run)
+        if context is not None:
+            bound_runs.append(run | context)
+    if not bound_runs:
         raise EvidenceImportError(
-            f"merged pull request {pull_url} has no completed dependency review on head {source_sha}"
+            f"merged pull request {pull_url} has no verified dependency review on head {source_sha}"
         )
-    run = max(review_runs, key=lambda item: int(item.get("id", 0)))
+    run = max(bound_runs, key=_check_order)
     return {
         **run,
         "head_sha": sha,
         "pull_request_url": pull_url,
         "source_head_sha": source_sha,
+        "candidate_tree_sha": candidate_tree,
+        "dependency_base_sha": base,
+        "dependency_pr_number": number,
     }
 
 
@@ -338,7 +594,20 @@ def evaluate_check_runs(
             "conclusion": run.get("conclusion") or "",
             "html_url": run.get("html_url") or "",
         }
-        for field in ("source_head_sha", "pull_request_url"):
+        for field in (
+            "source_head_sha",
+            "pull_request_url",
+            "candidate_tree_sha",
+            "dependency_base_sha",
+            "dependency_pr_number",
+            "dependency_context",
+            "checked_merge_sha",
+            "workflow_id",
+            "workflow_path",
+            "run_id",
+            "run_number",
+            "run_attempt",
+        ):
             if run.get(field):
                 result[name][field] = str(run[field])
     return result
@@ -348,7 +617,7 @@ def await_required_checks(
     sha: str,
     excluded: frozenset[str] | set[str] = frozenset(),
     timeout_seconds: float = 1800.0,
-    poll_seconds: float = 20.0,
+    poll_seconds: float = 60.0,
 ) -> None:
     """Block until every required hosted check on the candidate SHA is green.
 
@@ -395,6 +664,10 @@ def await_required_checks(
         time.sleep(poll_seconds)
 
 
+def _check_order(run: dict[str, Any]) -> tuple[int, int, int]:
+    return (int(run.get("run_number", 0)), int(run.get("run_attempt", 0)), int(run.get("id", 0)))
+
+
 def _latest_by_name(runs: list[dict[str, Any]], required: tuple[str, ...]) -> dict[str, dict[str, Any]]:
     """Fold the check-run list down to the newest run per required name."""
     latest: dict[str, dict[str, Any]] = {}
@@ -403,7 +676,7 @@ def _latest_by_name(runs: list[dict[str, Any]], required: tuple[str, ...]) -> di
         if name not in required:
             continue
         current = latest.get(name)
-        if current is None or int(run.get("id", 0)) > int(current.get("id", 0)):
+        if current is None or _check_order(run) > _check_order(current):
             latest[name] = run
     return latest
 
@@ -458,7 +731,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--poll-seconds",
         type=float,
-        default=20.0,
+        default=60.0,
         help="interval between evidence polls with --await (default: 20)",
     )
     args = parser.parse_args(argv)
@@ -467,8 +740,7 @@ def main(argv: list[str] | None = None) -> int:
     unknown_exclusions = sorted(set(excluded) - set(REQUIRED_CHECKS))
     if unknown_exclusions:
         print(
-            f"NOT QUALIFIED: --exclude-check names not in the required set: "
-            f"{', '.join(unknown_exclusions)}",
+            f"NOT QUALIFIED: --exclude-check names not in the required set: {', '.join(unknown_exclusions)}",
             file=sys.stderr,
         )
         return 1

@@ -425,7 +425,9 @@ def test_dependency_review_is_bound_to_the_merged_pull_request(monkeypatch):
                     {
                         "merged_at": "2026-10-21T00:00:00Z",
                         "merge_commit_sha": candidate_sha,
+                        "number": 42,
                         "head": {"sha": source_sha},
+                        "base": {"sha": "c" * 40, "ref": "main"},
                         "html_url": "https://github.com/cvsz/zcoder/pull/42",
                     }
                 ]
@@ -454,6 +456,21 @@ def test_dependency_review_is_bound_to_the_merged_pull_request(monkeypatch):
         return subprocess.CompletedProcess(command, 0, responses.pop(0), "")
 
     monkeypatch.setattr(importer.subprocess, "run", fake_run)
+    monkeypatch.setattr(importer, "_commit_tree", lambda repo, sha: "z" * 40)
+    monkeypatch.setattr(importer, "_first_parent", lambda repo, sha: "c" * 40)
+    monkeypatch.setattr(
+        importer,
+        "_verified_action_checks",
+        lambda repo, sha, runs: [
+            item
+            | {
+                "workflow_pull_requests": [
+                    {"number": 42, "head": {"sha": source_sha}, "base": {"sha": "c" * 40, "ref": "main"}}
+                ]
+            }
+            for item in runs
+        ],
+    )
     run = importer._dependency_review_for_merge("cvsz/zcoder", candidate_sha)
     assert run["head_sha"] == candidate_sha
     assert run["source_head_sha"] == source_sha
@@ -517,3 +534,322 @@ def test_await_required_checks_times_out_fail_closed(monkeypatch):
 
     with pytest.raises(importer.EvidenceImportError, match="timed out"):
         importer.await_required_checks("c" * 40, timeout_seconds=0.0, poll_seconds=0.001)
+
+
+def test_importer_rejects_requested_sha_other_than_checkout(monkeypatch):
+    importer = _gate_aware_importer()
+    monkeypatch.setattr(importer, "_run_git", lambda *args: "b" * 40 if args[1] == "--verify" else "a" * 40)
+    monkeypatch.setattr(
+        importer.subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, "", "")
+    )
+    with pytest.raises(importer.EvidenceImportError, match="does not match HEAD"):
+        importer.resolve_candidate_sha("b" * 40)
+
+
+def test_importer_fails_closed_when_status_unavailable(monkeypatch):
+    importer = _gate_aware_importer()
+    monkeypatch.setattr(importer, "_run_git", lambda *args: "a" * 40)
+    monkeypatch.setattr(
+        importer.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args, 1, "", "status unavailable"),
+    )
+    with pytest.raises(importer.EvidenceImportError, match="working tree status"):
+        importer.resolve_candidate_sha(None)
+
+
+def test_pitr_requires_hosted_matrix_even_with_operational_evidence(evidence_dir, monkeypatch):
+    sha = _head_sha()
+    _write_evidence(
+        evidence_dir / f"release-evidence-{sha[:8]}.json",
+        _valid_evidence(sha, {"lint": _required_check("lint")}),
+    )
+    monkeypatch.setenv("ZCODER_PITR_EVIDENCE_JSON", json.dumps(_pitr_evidence(sha)))
+    assert ProductionReleaseGate().gates["PITR"].verdict == GateVerdict.UNKNOWN
+
+
+def test_final_requires_security_and_test_accounting(evidence_dir, monkeypatch):
+    sha = _head_sha()
+    names = set(release_gate_module._PROMOTION_REQUIREMENTS["FINAL"]) | {"lint", "test (3.12)", "test (3.13)"}
+    checks = {name: _required_check(name) for name in names}
+    _write_evidence(evidence_dir / f"release-evidence-{sha[:8]}.json", _valid_evidence(sha, checks))
+    monkeypatch.setenv("ZCODER_PITR_EVIDENCE_JSON", json.dumps(_pitr_evidence(sha)))
+    gate = ProductionReleaseGate()
+    assert gate.gates["SECURITY"].verdict == GateVerdict.UNKNOWN
+    assert gate.gates["FINAL"].verdict == GateVerdict.UNKNOWN
+
+
+def _provider_check(repo, sha, job_id=42, run_id=123, app_id=15368):
+    return {
+        "name": "lint",
+        "id": job_id,
+        "head_sha": sha,
+        "status": "completed",
+        "conclusion": "success",
+        "app": {"id": app_id, "slug": "github-actions"},
+        "details_url": f"https://github.com/{repo}/actions/runs/{run_id}/job/{job_id}",
+        "check_suite": {"id": 456},
+    }
+
+
+def _provider_run(repo, sha, path=".github/workflows/ci.yml", run_id=123):
+    return {
+        "id": run_id,
+        "workflow_id": 311917292,
+        "path": path,
+        "head_sha": sha,
+        "repository": {"full_name": repo},
+        "check_suite_id": 456,
+        "run_number": 1,
+        "run_attempt": 1,
+        "event": "push",
+    }
+
+
+def test_same_name_check_from_unexpected_app_is_not_evidence(monkeypatch):
+    importer = _gate_aware_importer()
+    repo, sha = "cvsz/zcoder", "a" * 40
+    fake = _provider_check(repo, sha, app_id=987654)
+    assert importer._verified_action_checks(repo, sha, [fake]) == []
+
+
+def test_same_name_check_from_wrong_workflow_is_not_evidence(monkeypatch):
+    importer = _gate_aware_importer()
+    repo, sha = "cvsz/zcoder", "a" * 40
+    monkeypatch.setattr(
+        importer, "_get_github_json", lambda path: _provider_run(repo, sha, ".github/workflows/unrelated.yml")
+    )
+    assert importer._verified_action_checks(repo, sha, [_provider_check(repo, sha)]) == []
+
+
+def test_github_actions_name_without_actual_matching_job_is_not_evidence(monkeypatch):
+    importer = _gate_aware_importer()
+    repo, sha = "cvsz/zcoder", "a" * 40
+
+    def get(path):
+        if path.endswith("/123"):
+            return _provider_run(repo, sha)
+        return {"jobs": []}
+
+    monkeypatch.setattr(importer, "_get_github_json", get)
+    assert importer._verified_action_checks(repo, sha, [_provider_check(repo, sha)]) == []
+
+
+def test_verified_action_job_preserves_provider_state(monkeypatch):
+    importer = _gate_aware_importer()
+    repo, sha = "cvsz/zcoder", "a" * 40
+
+    def get(path):
+        if path.endswith("/123"):
+            return _provider_run(repo, sha)
+        return {
+            "jobs": [
+                {
+                    "id": 42,
+                    "name": "lint",
+                    "run_id": 123,
+                    "run_attempt": 1,
+                    "head_sha": sha,
+                    "status": "in_progress",
+                    "conclusion": None,
+                    "check_run_url": f"https://api.github.com/repos/{repo}/check-runs/42",
+                }
+            ]
+        }
+
+    monkeypatch.setattr(importer, "_get_github_json", get)
+    runs = importer._verified_action_checks(repo, sha, [_provider_check(repo, sha)])
+    assert len(runs) == 1 and runs[0]["status"] == "in_progress"
+    assert runs[0]["workflow_path"] == ".github/workflows/ci.yml"
+
+
+def test_dependency_review_rejects_different_candidate_tree(monkeypatch):
+    importer = _gate_aware_importer()
+    candidate_sha, source_sha = "a" * 40, "b" * 40
+    response = [
+        [
+            {
+                "merged_at": "2026-10-21T00:00:00Z",
+                "merge_commit_sha": candidate_sha,
+                "number": 42,
+                "head": {"sha": source_sha},
+                "base": {"sha": "c" * 40, "ref": "main"},
+                "html_url": "https://github.com/cvsz/zcoder/pull/42",
+            }
+        ]
+    ]
+    monkeypatch.setattr(
+        importer.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, json.dumps(response), ""),
+    )
+    monkeypatch.setattr(importer, "_commit_tree", lambda repo, sha: sha)
+    with pytest.raises(importer.EvidenceImportError, match="tree"):
+        importer._dependency_review_for_merge("cvsz/zcoder", candidate_sha)
+
+
+def test_fetch_checks_filters_wrong_app_before_evaluation(monkeypatch):
+    importer = _gate_aware_importer()
+    repo, sha = "cvsz/zcoder", "a" * 40
+    candidates = [
+        _provider_check(repo, sha, app_id=12345),
+        _provider_check(repo, sha, app_id=12345) | {"name": "Dependency Review & Vulnerability Check"},
+    ]
+    monkeypatch.setenv("GITHUB_REPOSITORY", repo)
+    monkeypatch.setattr(
+        importer.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(
+            args, 0, json.dumps([{"check_runs": candidates}]), ""
+        ),
+    )
+    monkeypatch.setattr(
+        importer,
+        "_dependency_review_for_merge",
+        lambda repo, sha: {"name": "Dependency Review & Vulnerability Check", "trusted": True},
+    )
+    checks = importer.fetch_check_runs(sha)
+    assert all(item.get("trusted") is True for item in checks)
+
+
+def test_latest_check_prefers_newer_provider_run_over_retry_of_old_run():
+    importer = _gate_aware_importer()
+    old = {
+        "name": "lint",
+        "id": 999,
+        "run_number": 10,
+        "run_attempt": 3,
+        "status": "completed",
+        "conclusion": "success",
+    }
+    new = {
+        "name": "lint",
+        "id": 100,
+        "run_number": 11,
+        "run_attempt": 1,
+        "status": "in_progress",
+        "conclusion": None,
+    }
+    assert importer._latest_by_name([new, old], ("lint",))["lint"] == new
+
+
+def test_direct_dependency_check_must_not_bypass_merged_pr_context(monkeypatch):
+    importer = _gate_aware_importer()
+    repo, sha = "cvsz/zcoder", "a" * 40
+    direct = {"name": "Dependency Review & Vulnerability Check", "head_sha": sha, "id": 42}
+    monkeypatch.setenv("GITHUB_REPOSITORY", repo)
+    monkeypatch.setattr(
+        importer.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(
+            args, 0, json.dumps([{"check_runs": [direct]}]), ""
+        ),
+    )
+    monkeypatch.setattr(importer, "_verified_action_checks", lambda repo, sha, runs: runs)
+
+    def no_merge(repo, sha):
+        raise importer.EvidenceImportError("no merged PR")
+
+    monkeypatch.setattr(importer, "_dependency_review_for_merge", no_merge)
+    with pytest.raises(importer.EvidenceImportError, match="no merged PR"):
+        importer.fetch_check_runs(sha)
+
+
+@pytest.mark.parametrize(
+    "pr_number,base_sha,base_ref",
+    [
+        (43, "c" * 40, "main"),
+        (42, "d" * 40, "main"),
+        (42, "c" * 40, "other"),
+    ],
+)
+def test_dependency_same_head_wrong_pr_or_base_not_accepted(monkeypatch, pr_number, base_sha, base_ref):
+    importer = _gate_aware_importer()
+    repo, candidate, source, base = "cvsz/zcoder", "a" * 40, "b" * 40, "c" * 40
+    pr = {
+        "number": 42,
+        "merged_at": "2026-10-21T00:00:00Z",
+        "merge_commit_sha": candidate,
+        "head": {"sha": source},
+        "base": {"sha": base, "ref": "main"},
+        "html_url": f"https://github.com/{repo}/pull/42",
+    }
+    check = {
+        "name": "Dependency Review & Vulnerability Check",
+        "head_sha": source,
+        "id": 5,
+        "workflow_pull_requests": [
+            {"number": pr_number, "head": {"sha": source}, "base": {"sha": base_sha, "ref": base_ref}}
+        ],
+    }
+    responses = iter([json.dumps([[pr]]), json.dumps([{"check_runs": [check]}])])
+    monkeypatch.setattr(
+        importer.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, next(responses), ""),
+    )
+    monkeypatch.setattr(importer, "_commit_tree", lambda repo, sha: "e" * 40)
+    monkeypatch.setattr(importer, "_first_parent", lambda repo, sha: base)
+    monkeypatch.setattr(importer, "_verified_action_checks", lambda repo, sha, runs: runs)
+    with pytest.raises(importer.EvidenceImportError, match="no verified dependency review"):
+        importer._dependency_review_for_merge(repo, candidate)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [None, "wrong-pr", "wrong-parent", "wrong-tree", "workflow-changed", "outside-step", "missing-checkout"],
+)
+def test_historical_dependency_evidence_requires_pinned_workflow_and_exact_checkout(monkeypatch, fault):
+    importer = _gate_aware_importer()
+    repo, source, base, tree, merge = "cvsz/zcoder", "b" * 40, "c" * 40, "d" * 40, "e" * 40
+
+    def gh(path):
+        if "/contents/" in path:
+            return {"sha": "f" * 40 if fault == "workflow-changed" else importer._DEPENDENCY_WORKFLOW_BLOB}
+        return {
+            "sha": merge,
+            "tree": {"sha": "f" * 40 if fault == "wrong-tree" else tree},
+            "parents": [{"sha": "f" * 40 if fault == "wrong-parent" else base}, {"sha": source}],
+        }
+
+    monkeypatch.setattr(importer, "_get_github_json", gh)
+    ref = 43 if fault == "wrong-pr" else 42
+    stamp = "2026-10-21T00:00:05.123Z" if fault == "outside-step" else "2026-10-21T00:00:02.123Z"
+    lines = [
+        "2026-10-21T00:00:01.123Z " + importer._CHECKOUT_GROUP,
+        stamp
+        + f" [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +{merge}:refs/remotes/pull/{ref}/merge",
+        "2026-10-21T00:00:02.234Z "
+        + (
+            "other command"
+            if fault == "missing-checkout"
+            else f"[command]/usr/bin/git checkout --progress --force refs/remotes/pull/{ref}/merge"
+        ),
+        f"2026-10-21T00:00:02.345Z HEAD is now at {merge[:7]} Merge {source} into {base}",
+        "2026-10-21T00:00:03.123Z " + importer._DEPENDENCY_GROUP,
+    ]
+    monkeypatch.setattr(
+        importer.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, "\n".join(lines), ""),
+    )
+    run = {
+        "id": 42,
+        "status": "completed",
+        "workflow_pull_requests": [],
+        "workflow_job_steps": [
+            {
+                "name": "Checkout repository",
+                "number": 2,
+                "conclusion": "success",
+                "started_at": "2026-10-21T00:00:01Z",
+                "completed_at": "2026-10-21T00:00:02Z",
+            },
+            {"name": "Dependency Review", "number": 3},
+        ],
+    }
+    result = importer._dependency_context(repo, source, base, tree, 42, run)
+    if fault:
+        assert result is None
+    else:
+        assert result == {"dependency_context": "verified-pinned-checkout", "checked_merge_sha": merge}

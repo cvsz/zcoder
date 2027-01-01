@@ -44,7 +44,7 @@ _PATH_REWRITES = {
 }
 
 # Evidence produced by scripts/import_release_evidence.py; one record per
-# candidate SHA, committed under docs/evidence/. Anchor arithmetic: from
+# candidate SHA, generated under git-ignored docs/evidence/. Anchor arithmetic: from
 # src/zcoder/services/release_gate.py the repository root is parents[3].
 EVIDENCE_DIR = Path(__file__).resolve().parents[3] / "docs" / "evidence"
 PITR_EVIDENCE_SCHEMA_VERSION = 2
@@ -172,8 +172,10 @@ class ProductionReleaseGate(_LegacyProductionReleaseGate):
     def _load_bound_evidence(sha: str) -> dict | None:
         """Load and validate evidence for the candidate SHA, else None.
 
-        Validation is strict: well-formed schema, matching SHA binding, and
-        at least one recorded check. Anything else is treated as absent.
+        Validation is structural: well-formed schema, matching SHA binding,
+        and at least one recorded check. This local JSON is not a signed
+        attestation. Release authorization must use the trusted workflow's
+        fresh provider import and Operations-controlled PITR input.
         """
         path = EVIDENCE_DIR / f"release-evidence-{sha[:8]}.json"
         try:
@@ -224,7 +226,7 @@ class ProductionReleaseGate(_LegacyProductionReleaseGate):
                 pitr.limitations.append(
                     "Requires exact-candidate production WAL archive verification and a successful restore drill."
                 )
-            else:
+            elif pitr.verdict == GateVerdict.PASS:
                 pitr.verdict = GateVerdict.PASS
                 pitr.evidence_level = evidence_level
                 pitr.notes = (
@@ -249,6 +251,17 @@ class ProductionReleaseGate(_LegacyProductionReleaseGate):
                 )
                 if limitation not in final.limitations:
                     final.limitations.append(limitation)
+
+            elif final is not None:
+                blockers = [
+                    name
+                    for name in _POST_MIGRATION_VALIDATION_GATES
+                    if name != "FINAL"
+                    and (name not in self.gates or self.gates[name].verdict != GateVerdict.PASS)
+                ]
+                if blockers:
+                    self._mark_gate_pending(final, "FINAL")
+                    final.notes = f"Final release remains unqualified: {', '.join(blockers)}."
 
     @staticmethod
     def _mark_gate_pending(gate: GateResult, name: str) -> None:
